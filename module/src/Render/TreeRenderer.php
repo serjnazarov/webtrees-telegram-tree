@@ -77,20 +77,10 @@ final class TreeRenderer
 
         $svg = $this->svg($chart, $positions, $totalW, $totalH, $scale);
 
-        $image = new Imagick();
-        $image->setBackgroundColor(new \ImagickPixel('#ffffff'));
-        // Без setResolution(144): librsvg умножил бы растр на 144/96 = 1.5,
-        // и заявленный масштаб 2x превратился бы в 3x.
-        $image->readImageBlob($svg);
-        $image->setImageFormat('png32');
-        $image->stripImage();
-
-        $path = sys_get_temp_dir() . '/telegram-tree-' . bin2hex(random_bytes(6)) . '.png';
-        $image->writeImage($path);
-
-        $width  = $image->getImageWidth();
-        $height = $image->getImageHeight();
-        $image->clear();
+        $file   = SvgCanvas::rasterize($svg, '#ffffff');
+        $path   = $file['path'];
+        $width  = $file['width'];
+        $height = $file['height'];
 
         return [
             'path'      => $path,

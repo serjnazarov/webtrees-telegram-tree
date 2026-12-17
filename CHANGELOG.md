@@ -4,6 +4,13 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.6.1 — 2026-12-17
+
+### Fixes
+
+- SVG → PNG rendering no longer relies on ImageMagick's SVG `<text>` support: shapes are rasterized first, then every text label is drawn with `ImagickDraw`. This fixes blank `/stats` images and charts showing only lines/first box on hosts where ImageMagick only renders the first SVG text element (for example when `rsvg-convert` is unavailable).
+- `TreeRenderer` now uses the shared `SvgCanvas::rasterize()` path.
+
 ## 0.6.0 — 2026-12-17
 
 ### Features
