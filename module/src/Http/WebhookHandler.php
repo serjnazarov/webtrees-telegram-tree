@@ -14,6 +14,7 @@ use Nazarov\Webtrees\Module\TelegramTree\Services\ChartData;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Events;
 use Nazarov\Webtrees\Module\TelegramTree\Services\FamilyInfo;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Kinship;
+use Nazarov\Webtrees\Module\TelegramTree\Services\Lang;
 use Nazarov\Webtrees\Module\TelegramTree\Services\PersonInfo;
 use Nazarov\Webtrees\Module\TelegramTree\Services\PersonSearch;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Settings;
@@ -43,11 +44,38 @@ final class WebhookHandler
 {
     private const MAX_CANDIDATES = 5;
 
+    private string $lang = Lang::EN;
+
     public function __construct(
         private TelegramTree $module,
         private Settings $settings,
         private TelegramApi $api
     ) {
+    }
+
+    /**
+     * Translate a bot string for the current user language; {name} placeholders
+     * are replaced from $replace.
+     *
+     * @param array<string,string|int> $replace
+     */
+    private function t(string $text, array $replace = []): string
+    {
+        return Lang::translate($this->lang, $text, $replace);
+    }
+
+    /**
+     * Pick the response language: forced in admin settings or Telegram
+     * language_code in auto mode. Remember it per chat for scheduled digests.
+     */
+    private function setLanguage(int $chatId, string|null $languageCode): void
+    {
+        $forced = $this->settings->language();
+        $this->lang = $forced === 'auto' ? Lang::normalize($languageCode) : Lang::normalize($forced);
+
+        if ($chatId > 0) {
+            $this->settings->setChatLanguage($chatId, $this->lang);
+        }
     }
 
     /**
@@ -57,7 +85,7 @@ final class WebhookHandler
     {
         $secret = $this->settings->secret();
 
-        if ($secret !== '' && !hash_equals($secret, $secretHeader)) {
+        if ($secret === '' || !hash_equals($secret, $secretHeader)) {
             // Pretend nothing happened; the real Telegram always sends it.
             return;
         }
@@ -88,23 +116,33 @@ final class WebhookHandler
      */
     private function handleMessage(array $message): void
     {
-        $chatId = (int) ($message['chat']['id'] ?? 0);
-        $fromId = (int) ($message['from']['id'] ?? $chatId);
+        $chatId   = (int) ($message['chat']['id'] ?? 0);
+        $fromId   = (int) ($message['from']['id'] ?? $chatId);
+        $chatType = (string) ($message['chat']['type'] ?? '');
 
         if ($chatId === 0) {
             return;
         }
 
+        // The bot works only in private chats; groups, supergroups and channels
+        // are ignored silently (no replies, no state changes).
+        if ($chatType !== 'private') {
+            return;
+        }
+
+        $this->setLanguage($chatId, (string) ($message['from']['language_code'] ?? ''));
+
         if (!$this->settings->isAllowed($chatId)) {
             $moduleTitle = $this->module->title();
-            $text        = "Доступ к этому боту закрыт.\n\n"
-                . 'Ваш chat_id: ' . $chatId . "\n\n"
-                . 'Скопируйте его кнопкой ниже и вставьте в админке webtrees: '
-                . 'Администрирование → Модули → «' . $moduleTitle . '» (Telegram Tree) → поле «Разрешённые chat_id», '
-                . 'затем сохраните настройки.';
+            $text        = $this->t("Доступ к этому боту закрыт.\n\n")
+                . $this->t('Ваш chat_id: ') . $chatId . "\n\n"
+                . $this->t('Скопируйте его кнопкой ниже и вставьте в админке webtrees: ')
+                . $this->t('Администрирование → Модули → «{module}» (Telegram Tree) → поле «Разрешённые chat_id», затем сохраните настройки.', [
+                    'module' => $moduleTitle,
+                ]);
             $keyboard    = [
                 'inline_keyboard' => [[
-                    ['text' => '📋 Скопировать ID', 'copy_text' => ['text' => (string) $chatId]],
+                    ['text' => $this->t('📋 Скопировать ID'), 'copy_text' => ['text' => (string) $chatId]],
                 ]],
             ];
 
@@ -125,7 +163,7 @@ final class WebhookHandler
 
         if ($command === '/cancel') {
             $this->settings->clearChatState($chatId);
-            $this->sendMenu($chatId, null, 'Действие отменено.');
+            $this->sendMenu($chatId, null, $this->t('Действие отменено.'));
 
             return;
         }
@@ -248,7 +286,7 @@ final class WebhookHandler
     {
         return [
             'inline_keyboard' => [
-                [['text' => '✖️ Отмена', 'callback_data' => 'cancel']],
+                [['text' => $this->t('✖️ Отмена'), 'callback_data' => 'cancel']],
             ],
         ];
     }
@@ -259,14 +297,14 @@ final class WebhookHandler
     private function navKeyboard(bool $withBackToResults): array
     {
         $rows = [
-            [['text' => '⬆️ Предки', 'callback_data' => 'type:ancestors']],
-            [['text' => '⬇️ Потомки', 'callback_data' => 'type:descendants']],
-            [['text' => '⏳ Предки и потомки', 'callback_data' => 'type:hourglass']],
+            [['text' => $this->t('⬆️ Предки'), 'callback_data' => 'type:ancestors']],
+            [['text' => $this->t('⬇️ Потомки'), 'callback_data' => 'type:descendants']],
+            [['text' => $this->t('⏳ Предки и потомки'), 'callback_data' => 'type:hourglass']],
             $withBackToResults
-                ? [['text' => '↩️ К результатам поиска', 'callback_data' => 'back:pick']]
-                : [['text' => '🔍 Другой поиск', 'callback_data' => 'find']],
-            [['text' => '👤 Это я', 'callback_data' => 'link_me']],
-            [['text' => '✖️ Отмена', 'callback_data' => 'cancel']],
+                ? [['text' => $this->t('↩️ К результатам поиска'), 'callback_data' => 'back:pick']]
+                : [['text' => $this->t('🔍 Другой поиск'), 'callback_data' => 'find']],
+            [['text' => $this->t('👤 Это я'), 'callback_data' => 'link_me']],
+            [['text' => $this->t('✖️ Отмена'), 'callback_data' => 'cancel']],
         ];
 
         return ['inline_keyboard' => $rows];
@@ -280,16 +318,16 @@ final class WebhookHandler
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => '🔍 Найти персону', 'callback_data' => 'find'],
-                    ['text' => '🎂 Сегодня и даты', 'callback_data' => 'today'],
+                    ['text' => $this->t('🔍 Найти персону'), 'callback_data' => 'find'],
+                    ['text' => $this->t('🎂 Сегодня и даты'), 'callback_data' => 'today'],
                 ],
                 [
-                    ['text' => '🔗 Как мы связаны', 'callback_data' => 'related'],
-                    ['text' => '👤 Я в дереве', 'callback_data' => 'me'],
+                    ['text' => $this->t('🔗 Как мы связаны'), 'callback_data' => 'related'],
+                    ['text' => $this->t('👤 Я в дереве'), 'callback_data' => 'me'],
                 ],
                 [
-                    ['text' => '📨 Дайджест', 'callback_data' => 'digest'],
-                    ['text' => '📊 Статистика дерева', 'callback_data' => 'stats'],
+                    ['text' => $this->t('📨 Дайджест'), 'callback_data' => 'digest'],
+                    ['text' => $this->t('📊 Статистика дерева'), 'callback_data' => 'stats'],
                 ],
             ],
         ];
@@ -300,7 +338,7 @@ final class WebhookHandler
      */
     private function todayKeyboard(int $days): array
     {
-        $periods = [1 => 'Сегодня', 7 => '7 дней', 30 => '30 дней'];
+        $periods = [1 => $this->t('Сегодня'), 7 => $this->t('7 дней'), 30 => $this->t('30 дней')];
         $row     = [];
 
         foreach ($periods as $value => $label) {
@@ -314,10 +352,10 @@ final class WebhookHandler
             'inline_keyboard' => [
                 $row,
                 [
-                    ['text' => '📨 Дайджест', 'callback_data' => 'digest'],
-                    ['text' => '🏠 Меню', 'callback_data' => 'menu'],
+                    ['text' => $this->t('📨 Дайджест'), 'callback_data' => 'digest'],
+                    ['text' => $this->t('🏠 Меню'), 'callback_data' => 'menu'],
                 ],
-                [['text' => '✖️ Закрыть', 'callback_data' => 'cancel']],
+                [['text' => $this->t('✖️ Закрыть'), 'callback_data' => 'cancel']],
             ],
         ];
     }
@@ -330,10 +368,10 @@ final class WebhookHandler
         return [
             'inline_keyboard' => [
                 [
-                    ['text' => '🔍 Поиск', 'callback_data' => 'find'],
-                    ['text' => '🏠 Меню', 'callback_data' => 'menu'],
+                    ['text' => $this->t('🔍 Поиск'), 'callback_data' => 'find'],
+                    ['text' => $this->t('🏠 Меню'), 'callback_data' => 'menu'],
                 ],
-                [['text' => '✖️ Закрыть', 'callback_data' => 'cancel']],
+                [['text' => $this->t('✖️ Закрыть'), 'callback_data' => 'cancel']],
             ],
         ];
     }
@@ -342,13 +380,15 @@ final class WebhookHandler
     {
         $tree      = $this->settings->tree();
         $treeTitle = $tree !== null ? trim($tree->title()) : '';
-        $name      = $treeTitle !== '' ? 'Родовое дерево «' . $treeTitle . '».' : 'Семейное дерево.';
+        $name      = $treeTitle !== ''
+            ? $this->t('Семейное дерево «{title}».', ['title' => $treeTitle])
+            : $this->t('Семейное дерево.');
 
         $text = ($prefix !== '' ? $prefix . "\n\n" : '')
             . $name . "\n\n"
-            . "Умею находить человека в базе и присылать картинку с его предками или потомками.\n"
-            . "А ещё — дни рождения и годовщины, родство двоих, вашу личную карточку и статистику дерева.\n\n"
-            . 'Вопросы и проблемы — Сергей Назаров: @serjnazarov';
+            . $this->t("Умею находить человека в базе и присылать картинку с его предками или потомками.\n")
+            . $this->t("А ещё — дни рождения и годовщины, родство двоих, вашу личную карточку и статистику дерева.\n\n")
+            . $this->t('Вопросы и проблемы — Сергей Назаров: @serjnazarov');
 
         $keyboard = $this->menuKeyboard();
 
@@ -369,15 +409,15 @@ final class WebhookHandler
     private function showPrompt(int $chatId, ?int $messageId, string $flow = 'chart', array $extra = [], int $fromId = 0): void
     {
         $text = match ($flow) {
-            'related_a' => 'Первый человек: введите фамилию (можно часть) или фамилию и имя.',
-            'related_b' => 'Второй человек: введите фамилию (можно часть) или фамилию и имя.',
-            'link_me'   => 'Найдите себя в дереве: введите фамилию (можно часть) или фамилию и имя.',
-            default     => 'Введите фамилию (можно часть) или фамилию и имя.',
+            'related_a' => $this->t('Первый человек: введите фамилию (можно часть) или фамилию и имя.'),
+            'related_b' => $this->t('Второй человек: введите фамилию (можно часть) или фамилию и имя.'),
+            'link_me'   => $this->t('Найдите себя в дереве: введите фамилию (можно часть) или фамилию и имя.'),
+            default     => $this->t('Введите фамилию (можно часть) или фамилию и имя.'),
         };
 
         if ($flow === 'related_b' && isset($extra['related_a']['label'])) {
-            $text = 'Первый: ' . (string) $extra['related_a']['label']
-                . "\nВторой человек: введите фамилию (можно часть).";
+            $text = $this->t('Первый: {label}', ['label' => (string) $extra['related_a']['label']])
+                . "\n" . $this->t('Второй человек: введите фамилию (можно часть).');
         }
 
         $rows = [];
@@ -389,13 +429,13 @@ final class WebhookHandler
 
             if ($me instanceof Individual) {
                 $rows[] = [[
-                    'text'          => '👤 Я — ' . mb_substr(PersonInfo::label($me), 0, 38),
+                    'text'          => $this->t('👤 Я — {name}', ['name' => mb_substr(PersonInfo::label($me, $this->lang), 0, 38)]),
                     'callback_data' => 'relself',
                 ]];
             }
         }
 
-        $rows[]   = [['text' => '✖️ Отмена', 'callback_data' => 'cancel']];
+        $rows[]   = [['text' => $this->t('✖️ Отмена'), 'callback_data' => 'cancel']];
         $keyboard = ['inline_keyboard' => $rows];
 
         if ($messageId !== null && $messageId > 0) {
@@ -454,7 +494,7 @@ final class WebhookHandler
             $newId = $this->editOrSend(
                 $chatId,
                 0,
-                'Дерево не найдено. Проверьте настройку «Дерево» в админке модуля.',
+                $this->t('Дерево не найдено. Проверьте настройку «Дерево» в админке модуля.'),
                 $this->cancelKeyboard()
             );
 
@@ -474,8 +514,8 @@ final class WebhookHandler
             $newId = $this->editOrSend(
                 $chatId,
                 0,
-                'Никого не нашёл по запросу «' . $query . "».\n"
-                . 'Попробуйте фамилию целиком или только часть: «Иван», «Петров Иван».',
+                $this->t('Никого не нашёл по запросу «{query}».', ['query' => $query]) . "\n"
+                . $this->t('Попробуйте фамилию целиком или только часть: «Иван», «Иванов Иван».'),
                 $this->cancelKeyboard()
             );
 
@@ -532,13 +572,13 @@ final class WebhookHandler
             ]];
         }
 
-        $rows[] = [['text' => '🔍 Другой поиск', 'callback_data' => 'find']];
-        $rows[] = [['text' => '✖️ Отмена', 'callback_data' => 'cancel']];
+        $rows[] = [['text' => $this->t('🔍 Другой поиск'), 'callback_data' => 'find']];
+        $rows[] = [['text' => $this->t('✖️ Отмена'), 'callback_data' => 'cancel']];
 
         $shown = count($candidates);
         $text  = $total > $shown
-            ? 'Нашёл ' . $total . '. Показываю первые ' . $shown . " — если нужного нет, уточните запрос.\nКто из них?"
-            : 'Нашёл: ' . $total . ".\nКто из них?";
+            ? $this->t('Нашёл {total}. Показываю первые {shown} — если нужного нет, уточните запрос.', ['total' => $total, 'shown' => $shown]) . "\n" . $this->t('Кто из них?')
+            : $this->t('Нашёл: {total}.', ['total' => $total]) . "\n" . $this->t('Кто из них?');
 
         $newId = $this->editOrSend($chatId, $messageId, $text, ['inline_keyboard' => $rows]);
 
@@ -591,7 +631,7 @@ final class WebhookHandler
 
             if ($first === null || !isset($first['xref'])) {
                 $this->settings->clearChatState($chatId);
-                $this->sendMenu($chatId, $messageId, 'Потерял первого человека — начнём заново.');
+                $this->sendMenu($chatId, $messageId, $this->t('Потерял первого человека — начнём заново.'));
 
                 return;
             }
@@ -599,12 +639,12 @@ final class WebhookHandler
             $tree = $this->settings->tree();
 
             if ($tree === null) {
-                $this->editOrSend($chatId, $messageId, 'Дерево не найдено. Проверьте настройки модуля.', $this->resultKeyboard());
+                $this->editOrSend($chatId, $messageId, $this->t('Дерево не найдено. Проверьте настройки модуля.'), $this->resultKeyboard());
 
                 return;
             }
 
-            $result = (new Kinship(new Visibility($this->settings)))->relate(
+            $result = (new Kinship(new Visibility($this->settings), $this->lang))->relate(
                 $tree,
                 (string) $first['xref'],
                 $xref
@@ -618,7 +658,7 @@ final class WebhookHandler
 
         if ($flow === 'link_me') {
             $this->settings->setLinkedPerson($fromId, $xref);
-            $this->showMeCard($chatId, $fromId, $messageId, 'Запомнил: ' . $label);
+            $this->showMeCard($chatId, $fromId, $messageId, $this->t('Запомнил: {name}', ['name' => $label]));
 
             return;
         }
@@ -640,7 +680,7 @@ final class WebhookHandler
         $newId = $this->editOrSend(
             $chatId,
             $messageId,
-            $label . "\n\nЧто построить?",
+            $label . "\n\n" . $this->t('Что построить?'),
             $this->navKeyboard(count($candidates) > 1)
         );
 
@@ -660,21 +700,21 @@ final class WebhookHandler
     private function askDepth(int $chatId, array $state, string $type, int $messageId): void
     {
         $titles = [
-            'ancestors'   => 'предков',
-            'descendants' => 'потомков',
-            'hourglass'   => 'предков и потомков',
+            'ancestors'   => $this->t('предков'),
+            'descendants' => $this->t('потомков'),
+            'hourglass'   => $this->t('предков и потомков'),
         ];
 
         $keyboard = [
             'inline_keyboard' => [
                 [
-                    ['text' => '3 колена', 'callback_data' => 'depth:3'],
-                    ['text' => '5 колен', 'callback_data' => 'depth:5'],
+                    ['text' => $this->t('3 колена'), 'callback_data' => 'depth:3'],
+                    ['text' => $this->t('5 колен'), 'callback_data' => 'depth:5'],
                 ],
-                [['text' => 'Всё, что есть (до ' . ChartData::MAX_ALL_DEPTH . ' колен)', 'callback_data' => 'depth:all']],
+                [['text' => $this->t('Всё, что есть (до {n} колен)', ['n' => ChartData::MAX_ALL_DEPTH]), 'callback_data' => 'depth:all']],
                 [
-                    ['text' => '⬅️ Назад', 'callback_data' => 'back:type'],
-                    ['text' => '✖️ Отмена', 'callback_data' => 'cancel'],
+                    ['text' => $this->t('⬅️ Назад'), 'callback_data' => 'back:type'],
+                    ['text' => $this->t('✖️ Отмена'), 'callback_data' => 'cancel'],
                 ],
             ],
         ];
@@ -682,7 +722,10 @@ final class WebhookHandler
         $newId = $this->editOrSend(
             $chatId,
             $messageId,
-            'Строим ' . ($titles[$type] ?? 'дерево') . ' для: ' . (string) ($state['label'] ?? '') . "\n\nНа сколько колен?",
+            $this->t('Строим {type} для: {label}\n\nНа сколько колен?', [
+                'type'  => $titles[$type] ?? $this->t('дерево'),
+                'label' => (string) ($state['label'] ?? ''),
+            ]),
             $keyboard
         );
 
@@ -700,10 +743,10 @@ final class WebhookHandler
     private function depthTitle(string $depth): string
     {
         return match ($depth) {
-            'all'   => 'все (до ' . ChartData::MAX_ALL_DEPTH . ' колен)',
-            '3'     => '3 колена',
-            '5'     => '5 колен',
-            default => $depth . ' колен',
+            'all'   => $this->t('все (до {n} колен)', ['n' => ChartData::MAX_ALL_DEPTH]),
+            '3'     => $this->t('3 колена'),
+            '5'     => $this->t('5 колен'),
+            default => $this->t('{n} колен', ['n' => $depth]),
         };
     }
 
@@ -718,7 +761,7 @@ final class WebhookHandler
         $label = (string) ($state['label'] ?? '');
         $type  = (string) ($state['type'] ?? '');
 
-        $statusId = $this->editOrSend($chatId, $messageId, '⏳ Строю схему…', ['inline_keyboard' => []]);
+        $statusId = $this->editOrSend($chatId, $messageId, $this->t('⏳ Строю схему…'), ['inline_keyboard' => []]);
         $this->api->sendChatAction($chatId, 'upload_document');
 
         $tree = $this->settings->tree();
@@ -727,7 +770,7 @@ final class WebhookHandler
             $this->editOrSend(
                 $chatId,
                 $statusId,
-                'Не могу построить схему: потеряна выбранная персона. Начните поиск заново.',
+                $this->t('Не могу построить схему: потеряна выбранная персона. Начните поиск заново.'),
                 $this->cancelKeyboard()
             );
             $this->settings->setChatState($chatId, [
@@ -745,7 +788,7 @@ final class WebhookHandler
             $this->editOrSend(
                 $chatId,
                 $statusId,
-                'Эта персона скрыта настройками приватности дерева.',
+                $this->t('Эта персона скрыта настройками приватности дерева.'),
                 $this->resultKeyboard()
             );
             $this->settings->clearChatState($chatId);
@@ -756,14 +799,14 @@ final class WebhookHandler
         $generations = $depth === 'all' ? ChartData::MAX_ALL_DEPTH : (int) $depth;
 
         try {
-            $chart = (new ChartData($this->settings))->build($tree, $xref, $type, $generations);
+            $chart = (new ChartData($this->settings, $this->lang))->build($tree, $xref, $type, $generations);
             $file  = (new TreeRenderer())->render($chart, $this->settings->maxPixels());
         } catch (Throwable $ex) {
             $this->module->logError('render', $ex);
             $this->editOrSend(
                 $chatId,
                 $statusId,
-                'Не получилось нарисовать схему. Попробуйте другой тип или глубину.',
+                $this->t('Не получилось нарисовать схему. Попробуйте другой тип или глубину.'),
                 $this->cancelKeyboard()
             );
             $this->settings->setChatState($chatId, [
@@ -775,22 +818,24 @@ final class WebhookHandler
         }
 
         $typeTitles = [
-            'ancestors'   => 'предки',
-            'descendants' => 'потомки',
-            'hourglass'   => 'предки и потомки',
+            'ancestors'   => $this->t('предки'),
+            'descendants' => $this->t('потомки'),
+            'hourglass'   => $this->t('предки и потомки'),
         ];
 
         $caption = $label . "\n"
-            . 'Тип: ' . ($typeTitles[$type] ?? $type) . ' · '
-            . 'глубина: ' . $this->depthTitle($depth) . ' · '
-            . 'персон: ' . $file['count'];
+            . $this->t('Тип: {type} · глубина: {depth} · персон: {count}', [
+                'type'  => $typeTitles[$type] ?? $type,
+                'depth' => $this->depthTitle($depth),
+                'count' => $file['count'],
+            ]);
 
         if ($file['truncated']) {
-            $caption .= "\n⚠️ Уперлись в лимит " . ChartData::MAX_PEOPLE . ' персон';
+            $caption .= "\n" . $this->t('⚠️ Уперлись в лимит {n} персон', ['n' => ChartData::MAX_PEOPLE]);
         }
 
         if ($file['scale'] < 0.95) {
-            $caption .= "\n⚠️ Схема широкая — шрифт уменьшен, открывайте файл и увеличивайте.";
+            $caption .= "\n" . $this->t('⚠️ Схема широкая — шрифт уменьшен, открывайте файл и увеличивайте.');
         }
 
         $fileName = 'tree-' . $type . '-' . $generations . '.png';
@@ -808,9 +853,9 @@ final class WebhookHandler
 
         $readyKeyboard = [
             'inline_keyboard' => [
-                [['text' => '🔁 Другая схема', 'callback_data' => 'back:type']],
-                [['text' => '🔍 Новый поиск', 'callback_data' => 'find']],
-                [['text' => '✖️ Закрыть', 'callback_data' => 'cancel']],
+                [['text' => $this->t('🔁 Другая схема'), 'callback_data' => 'back:type']],
+                [['text' => $this->t('🔍 Новый поиск'), 'callback_data' => 'find']],
+                [['text' => $this->t('✖️ Закрыть'), 'callback_data' => 'cancel']],
             ],
         ];
 
@@ -821,7 +866,7 @@ final class WebhookHandler
                 $this->editOrSend(
                     $chatId,
                     $statusId,
-                    'Telegram не принял файл: ' . (string) ($result['description'] ?? ''),
+                    $this->t('Telegram не принял файл: {error}', ['error' => (string) ($result['description'] ?? '')]),
                     $readyKeyboard
                 );
                 $readyState['message_id'] = $statusId;
@@ -837,7 +882,7 @@ final class WebhookHandler
             $this->editOrSend(
                 $chatId,
                 $statusId,
-                'Файл готов, но отправить его не удалось.',
+                $this->t('Файл готов, но отправить его не удалось.'),
                 $readyKeyboard
             );
             $readyState['message_id'] = $statusId;
@@ -856,7 +901,7 @@ final class WebhookHandler
         $tree = $this->settings->tree();
 
         if ($tree === null) {
-            $this->editOrSend($chatId, $messageId, 'Дерево не найдено. Проверьте настройки модуля.', $this->resultKeyboard());
+            $this->editOrSend($chatId, $messageId, $this->t('Дерево не найдено. Проверьте настройки модуля.'), $this->resultKeyboard());
 
             return;
         }
@@ -864,7 +909,7 @@ final class WebhookHandler
         $today = new DateTimeImmutable('today');
         $to    = $today->modify('+' . max(0, $days - 1) . ' days');
 
-        $collection = (new Events($this->settings, new Visibility($this->settings)))->collect(
+        $collection = (new Events($this->settings, new Visibility($this->settings), $this->lang))->collect(
             $tree,
             $today,
             $to,
@@ -872,19 +917,19 @@ final class WebhookHandler
         );
 
         $title = match ($days) {
-            1       => '🎂 События на сегодня',
-            7       => '🎂 События на ближайшие 7 дней',
-            30      => '🎂 События на ближайшие 30 дней',
-            default => '🎂 События на ближайшие ' . $days . ' дн.',
+            1       => $this->t('🎂 События на сегодня'),
+            7       => $this->t('🎂 События на ближайшие 7 дней'),
+            30      => $this->t('🎂 События на ближайшие 30 дней'),
+            default => $this->t('🎂 События на ближайшие {n} дн.', ['n' => $days]),
         };
 
         $empty = match ($days) {
-            1       => 'На сегодня дней рождения, свадеб и памятных дат нет.',
-            default => 'На ближайшие ' . $days . ' дней дней рождения, свадеб и памятных дат нет.',
+            1       => $this->t('На сегодня дней рождения, свадеб и памятных дат нет.'),
+            default => $this->t('На ближайшие {n} дней дней рождения, свадеб и памятных дат нет.', ['n' => $days]),
         };
 
         $text = $collection['total'] > 0
-            ? $title . "\n\n" . Events::format($collection, $today)
+            ? $title . "\n\n" . Events::format($collection, $today, $this->lang)
             : $empty;
 
         $this->editOrSend($chatId, $messageId, $text, $this->todayKeyboard($days));
@@ -900,8 +945,8 @@ final class WebhookHandler
             $this->editOrSend(
                 $chatId,
                 $messageId,
-                "📨 Дайджест сейчас выключен.\n"
-                . 'Включить его можно в админке webtrees: Администрирование → Модули → Telegram Tree → раздел «3. Дайджест дней рождения и годовщин» — выбрать частоту (ежедневно или раз в неделю), время и сохранить настройки.',
+                $this->t("📨 Дайджест сейчас выключен.\n")
+                . $this->t('Включить его можно в админке webtrees: Администрирование → Модули → Telegram Tree → раздел «3. Дайджест дней рождения и годовщин» — выбрать частоту (ежедневно или раз в неделю), время и сохранить настройки.'),
                 $this->resultKeyboard()
             );
 
@@ -911,7 +956,7 @@ final class WebhookHandler
         $tree = $this->settings->tree();
 
         if ($tree === null) {
-            $this->editOrSend($chatId, $messageId, 'Дерево не найдено. Проверьте настройки модуля.', $this->resultKeyboard());
+            $this->editOrSend($chatId, $messageId, $this->t('Дерево не найдено. Проверьте настройки модуля.'), $this->resultKeyboard());
 
             return;
         }
@@ -920,19 +965,19 @@ final class WebhookHandler
         $today = new DateTimeImmutable('today');
         $to    = $today->modify('+' . max(0, $days - 1) . ' days');
 
-        $collection = (new Events($this->settings, new Visibility($this->settings)))->collect(
+        $collection = (new Events($this->settings, new Visibility($this->settings), $this->lang))->collect(
             $tree,
             $today,
             $to,
             $this->settings->digestIncludeDeaths()
         );
 
-        $text = Events::formatDigest($collection, $today, $days);
+        $text = Events::formatDigest($collection, $today, $days, $this->lang);
 
         if ($text === '') {
             $text = $days > 1
-                ? 'На ближайшие ' . $days . ' дней событий для дайджеста нет.'
-                : 'На сегодня событий для дайджеста нет.';
+                ? $this->t('На ближайшие {n} дней событий для дайджеста нет.', ['n' => $days])
+                : $this->t('На сегодня событий для дайджеста нет.');
         }
 
         $this->editOrSend($chatId, $messageId, $text, $this->resultKeyboard());
@@ -943,13 +988,13 @@ final class WebhookHandler
      */
     private function showStats(int $chatId, int $fromId, int $messageId): void
     {
-        $statusId = $this->editOrSend($chatId, $messageId, '⏳ Считаю статистику…', ['inline_keyboard' => []]);
+        $statusId = $this->editOrSend($chatId, $messageId, $this->t('⏳ Считаю статистику…'), ['inline_keyboard' => []]);
         $this->api->sendChatAction($chatId, 'typing');
 
         $tree = $this->settings->tree();
 
         if ($tree === null) {
-            $this->editOrSend($chatId, $statusId, 'Дерево не найдено. Проверьте настройки модуля.', $this->resultKeyboard());
+            $this->editOrSend($chatId, $statusId, $this->t('Дерево не найдено. Проверьте настройки модуля.'), $this->resultKeyboard());
 
             return;
         }
@@ -974,7 +1019,7 @@ final class WebhookHandler
                 ]);
             } catch (Throwable $ex) {
                 $this->module->logError('stats', $ex);
-                $this->editOrSend($chatId, $statusId, 'Не получилось посчитать статистику.', $this->resultKeyboard());
+                $this->editOrSend($chatId, $statusId, $this->t('Не получилось посчитать статистику.'), $this->resultKeyboard());
 
                 return;
             }
@@ -985,8 +1030,8 @@ final class WebhookHandler
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
-            $file    = (new StatsRenderer())->render($stats);
-            $caption = 'Статистика дерева «' . (string) ($stats['tree_title'] ?? '') . '»';
+            $file    = (new StatsRenderer())->render($stats, 2400, $this->lang);
+            $caption = $this->t('Статистика дерева «{title}»', ['title' => (string) ($stats['tree_title'] ?? '')]);
             $result  = $this->api->sendDocument($chatId, $file['path'], 'stats.png', $caption, $this->resultKeyboard());
             @unlink($file['path']);
 
@@ -994,7 +1039,7 @@ final class WebhookHandler
                 $this->editOrSend(
                     $chatId,
                     $textId,
-                    $text . "\n\n⚠️ Картинку отправить не удалось.",
+                    $text . "\n\n" . $this->t('⚠️ Картинку отправить не удалось.'),
                     $this->resultKeyboard()
                 );
             }
@@ -1009,26 +1054,38 @@ final class WebhookHandler
     private function statsText(array $stats): string
     {
         $lines   = [];
-        $lines[] = '📊 Дерево «' . (string) ($stats['tree_title'] ?? '') . '» в цифрах';
+        $lines[] = $this->t('📊 Дерево «{title}» в цифрах', ['title' => (string) ($stats['tree_title'] ?? '')]);
         $lines[] = '';
-        $lines[] = '• Персон: ' . (int) $stats['persons']
-            . ' (мужчин ' . (int) $stats['males'] . ', женщин ' . (int) $stats['females'] . ')';
-        $lines[] = '• Семей: ' . (int) $stats['families']
-            . ' (самая большая — ' . (int) $stats['largest_family'] . ' детей)';
-        $lines[] = '• Живых: ' . (int) $stats['living'] . ', умерших: ' . (int) $stats['deceased'];
+        $lines[] = $this->t('• Персон: {n} (мужчин {m}, женщин {f})', [
+            'n' => (int) $stats['persons'],
+            'm' => (int) $stats['males'],
+            'f' => (int) $stats['females'],
+        ]);
+        $lines[] = $this->t('• Семей: {n} (самая большая — {k} детей)', [
+            'n' => (int) $stats['families'],
+            'k' => (int) $stats['largest_family'],
+        ]);
+        $lines[] = $this->t('• Живых: {a}, умерших: {b}', [
+            'a' => (int) $stats['living'],
+            'b' => (int) $stats['deceased'],
+        ]);
 
         if ($stats['birth_min'] !== null && $stats['birth_max'] !== null) {
-            $lines[] = '• Годы рождения: ' . $stats['birth_min'] . '–' . $stats['birth_max'];
+            $lines[] = $this->t('• Годы рождения: {a}–{b}', ['a' => $stats['birth_min'], 'b' => $stats['birth_max']]);
         }
 
         if ($stats['avg_lifespan'] !== null) {
-            $lines[] = '• Средняя жизнь: ' . (int) $stats['avg_lifespan'] . ' лет (по '
-                . (int) ($stats['lifespan_count'] ?? 0) . ' персонам)';
+            $lines[] = $this->t('• Средняя жизнь: {years} лет (по {count} персонам)', [
+                'years' => (int) $stats['avg_lifespan'],
+                'count' => (int) ($stats['lifespan_count'] ?? 0),
+            ]);
         }
 
         if (is_array($stats['longest_lifespan'] ?? null)) {
-            $lines[] = '• Долгожитель: ' . (string) $stats['longest_lifespan']['name']
-                . ' — ' . (int) $stats['longest_lifespan']['years'] . ' лет';
+            $lines[] = $this->t('• Долгожитель: {name} — {years} лет', [
+                'name'  => (string) $stats['longest_lifespan']['name'],
+                'years' => (int) $stats['longest_lifespan']['years'],
+            ]);
         }
 
         $surnames = is_array($stats['top_surnames'] ?? null) ? $stats['top_surnames'] : [];
@@ -1040,7 +1097,7 @@ final class WebhookHandler
                 $parts[] = $item['name'] . ' (' . (int) $item['count'] . ')';
             }
 
-            $lines[] = '• Топ фамилий: ' . implode(', ', $parts);
+            $lines[] = $this->t('• Топ фамилий: {list}', ['list' => implode(', ', $parts)]);
         }
 
         $places = is_array($stats['top_places'] ?? null) ? $stats['top_places'] : [];
@@ -1052,7 +1109,7 @@ final class WebhookHandler
                 $parts[] = $item['name'] . ' (' . (int) $item['count'] . ')';
             }
 
-            $lines[] = '• Места рождения: ' . implode(', ', $parts);
+            $lines[] = $this->t('• Места рождения: {list}', ['list' => implode(', ', $parts)]);
         }
 
         return implode("\n", $lines);
@@ -1088,16 +1145,16 @@ final class WebhookHandler
 
         $visibility = new Visibility($this->settings);
         $family     = new FamilyInfo($visibility);
-        $lifespan   = PersonInfo::lifespan($person);
+        $lifespan   = PersonInfo::lifespan($person, $this->lang);
 
         $lines   = [];
-        $lines[] = ($prefix !== '' ? $prefix . "\n\n" : '') . '👤 Вы в дереве: ' . PersonInfo::label($person);
-        $lines[] = 'Даты: ' . ($lifespan !== '' ? $lifespan : 'не указаны');
+        $lines[] = ($prefix !== '' ? $prefix . "\n\n" : '') . $this->t('👤 Вы в дереве: {name}', ['name' => PersonInfo::label($person, $this->lang)]);
+        $lines[] = $this->t('Даты: {dates}', ['dates' => $lifespan !== '' ? $lifespan : $this->t('не указаны')]);
 
         $sections = [
-            'Родители'        => $family->parents($person),
-            'Дети'            => $family->children($person),
-            'Братья и сёстры' => $family->siblings($person),
+            $this->t('Родители')        => $family->parents($person),
+            $this->t('Дети')            => $family->children($person),
+            $this->t('Братья и сёстры') => $family->siblings($person),
         ];
 
         foreach ($sections as $title => $people) {
@@ -1105,7 +1162,7 @@ final class WebhookHandler
                 continue;
             }
 
-            $lines[] = "\n" . $title . ":\n• " . $family->listLabels($people, 8);
+            $lines[] = "\n" . $title . ":\n• " . $family->listLabels($people, 8, $this->lang);
         }
 
         // Супруги с учётом разводов: бывших показываем отдельно и с датой развода.
@@ -1113,45 +1170,45 @@ final class WebhookHandler
         $former  = [];
 
         foreach ($family->spouseLinks($person) as $link) {
-            $label = PersonInfo::label($link['person']);
+            $label = PersonInfo::label($link['person'], $this->lang);
 
             if ($link['divorced'] !== '') {
                 if ($link['married'] !== '') {
-                    $label .= ' — брак ' . $link['married'];
+                    $label .= $this->t(' — брак {date}', ['date' => $link['married']]);
                 }
-                $label .= ', развод ' . $link['divorced'];
+                $label .= $this->t(', развод {date}', ['date' => $link['divorced']]);
                 $former[] = $label;
             } else {
                 if ($link['married'] !== '') {
-                    $label .= ' — брак ' . $link['married'];
+                    $label .= $this->t(' — брак {date}', ['date' => $link['married']]);
                 }
                 $current[] = $label;
             }
         }
 
         if ($current !== []) {
-            $lines[] = "\nСупруг(и):\n• " . implode("\n• ", array_slice($current, 0, 8));
+            $lines[] = "\n" . $this->t('Супруг(и):') . "\n• " . implode("\n• ", array_slice($current, 0, 8));
             if (count($current) > 8) {
-                $lines[] = '… и ещё ' . (count($current) - 8);
+                $lines[] = $this->t('… и ещё {n}', ['n' => count($current) - 8]);
             }
         }
 
         if ($former !== []) {
-            $lines[] = "\nБывшие супруги:\n• " . implode("\n• ", array_slice($former, 0, 8));
+            $lines[] = "\n" . $this->t('Бывшие супруги:') . "\n• " . implode("\n• ", array_slice($former, 0, 8));
             if (count($former) > 8) {
-                $lines[] = '… и ещё ' . (count($former) - 8);
+                $lines[] = $this->t('… и ещё {n}', ['n' => count($former) - 8]);
             }
         }
 
         $keyboard = [
             'inline_keyboard' => [
                 [
-                    ['text' => '📊 Моё дерево', 'callback_data' => 'me_tree'],
-                    ['text' => '🔗 Как мы связаны', 'callback_data' => 'related_me'],
+                    ['text' => $this->t('📊 Моё дерево'), 'callback_data' => 'me_tree'],
+                    ['text' => $this->t('🔗 Как мы связаны'), 'callback_data' => 'related_me'],
                 ],
                 [
-                    ['text' => '🔁 Это не я', 'callback_data' => 'unlink'],
-                    ['text' => '🏠 Меню', 'callback_data' => 'menu'],
+                    ['text' => $this->t('🔁 Это не я'), 'callback_data' => 'unlink'],
+                    ['text' => $this->t('🏠 Меню'), 'callback_data' => 'menu'],
                 ],
             ],
         ];
@@ -1165,14 +1222,14 @@ final class WebhookHandler
      */
     private function renderKinship(int $chatId, array $result, int $messageId, string $secondLabel = ''): void
     {
-        $text = (string) ($result['text'] ?? 'Не получилось определить родство.');
+        $text = (string) ($result['text'] ?? $this->t('Не получилось определить родство.'));
         $keyboard = [
             'inline_keyboard' => [
                 [
-                    ['text' => '🔗 Другая связь', 'callback_data' => 'related'],
-                    ['text' => '🔍 Поиск', 'callback_data' => 'find'],
+                    ['text' => $this->t('🔗 Другая связь'), 'callback_data' => 'related'],
+                    ['text' => $this->t('🔍 Поиск'), 'callback_data' => 'find'],
                 ],
-                [['text' => '✖️ Закрыть', 'callback_data' => 'cancel']],
+                [['text' => $this->t('✖️ Закрыть'), 'callback_data' => 'cancel']],
             ],
         ];
 
@@ -1182,7 +1239,7 @@ final class WebhookHandler
             return;
         }
 
-        $statusId = $this->editOrSend($chatId, $messageId, '⏳ Рисую схему родства…', ['inline_keyboard' => []]);
+        $statusId = $this->editOrSend($chatId, $messageId, $this->t('⏳ Рисую схему родства…'), ['inline_keyboard' => []]);
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
@@ -1199,7 +1256,7 @@ final class WebhookHandler
 
         if (mb_strlen($caption) > 1000) {
             $this->editOrSend($chatId, $statusId, $text, $keyboard);
-            $caption       = 'Схема родства';
+            $caption       = $this->t('Схема родства');
             $messageForDoc = null;
         }
 
@@ -1210,7 +1267,7 @@ final class WebhookHandler
                 $this->editOrSend(
                     $chatId,
                     $messageForDoc ?? $statusId,
-                    $text . "\n\n⚠️ Картинку отправить не удалось.",
+                    $text . "\n\n" . $this->t('⚠️ Картинку отправить не удалось.'),
                     $keyboard
                 );
             } elseif ($messageForDoc !== null) {
@@ -1234,14 +1291,22 @@ final class WebhookHandler
         $messageId  = (int) ($callback['message']['message_id'] ?? 0);
         $fromId     = (int) ($callback['from']['id'] ?? $chatId);
         $data       = (string) ($callback['data'] ?? '');
+        $chatType   = (string) ($callback['message']['chat']['type'] ?? '');
 
         if ($chatId === 0) {
             return;
         }
 
+        // Ignore callbacks from groups/supergroups/channels completely.
+        if ($chatType !== 'private') {
+            return;
+        }
+
+        $this->setLanguage($chatId, (string) ($callback['from']['language_code'] ?? ''));
+
         if (!$this->settings->isAllowed($chatId)) {
             if ($callbackId !== '') {
-                $this->api->answerCallbackQuery($callbackId, 'Доступ закрыт');
+                $this->api->answerCallbackQuery($callbackId, $this->t('Доступ закрыт'));
             }
 
             return;
@@ -1266,7 +1331,7 @@ final class WebhookHandler
 
         if ($data === 'cancel') {
             $this->settings->clearChatState($chatId);
-            $this->sendMenu($chatId, $messageId, 'Действие отменено.');
+            $this->sendMenu($chatId, $messageId, $this->t('Действие отменено.'));
 
             return;
         }
@@ -1297,7 +1362,7 @@ final class WebhookHandler
             $me    = $this->linkedIndividual($fromId);
 
             if ($me instanceof Individual) {
-                $meData = ['xref' => $me->xref(), 'label' => PersonInfo::label($me)];
+                $meData = ['xref' => $me->xref(), 'label' => PersonInfo::label($me, $this->lang)];
 
                 if ($flow === 'related_a') {
                     $this->showPrompt($chatId, $messageId, 'related_b', ['related_a' => $meData], $fromId);
@@ -1359,7 +1424,7 @@ final class WebhookHandler
 
             if ($linked === null) {
                 $this->showMeCard($chatId, $fromId, $messageId);
-                $this->api->sendMessage($chatId, 'Сначала привяжите себя: /me, затем выберите себя в поиске.');
+                $this->api->sendMessage($chatId, $this->t('Сначала привяжите себя: /me, затем выберите себя в поиске.'));
 
                 return;
             }
@@ -1376,7 +1441,7 @@ final class WebhookHandler
             }
 
             $this->showPrompt($chatId, $messageId, 'related_b', [
-                'related_a' => ['xref' => $person->xref(), 'label' => PersonInfo::label($person)],
+                'related_a' => ['xref' => $person->xref(), 'label' => PersonInfo::label($person, $this->lang)],
             ], $fromId);
 
             return;
@@ -1404,7 +1469,7 @@ final class WebhookHandler
 
             $this->drawChart($chatId, [
                 'person'     => $person->xref(),
-                'label'      => PersonInfo::label($person),
+                'label'      => PersonInfo::label($person, $this->lang),
                 'type'       => 'hourglass',
                 'candidates' => [],
                 'total'      => 0,
@@ -1425,7 +1490,7 @@ final class WebhookHandler
             }
 
             $this->settings->setLinkedPerson($fromId, $person);
-            $this->showMeCard($chatId, $fromId, $messageId, 'Запомнил: ' . (string) ($state['label'] ?? ''));
+            $this->showMeCard($chatId, $fromId, $messageId, $this->t('Запомнил: {name}', ['name' => (string) ($state['label'] ?? '')]));
 
             return;
         }
@@ -1463,8 +1528,8 @@ final class WebhookHandler
                 $newId = $this->editOrSend(
                     $chatId,
                     $messageId,
-                    'Этот список устарел — поищите заново.',
-                    ['inline_keyboard' => [[['text' => '🔍 Найти персону', 'callback_data' => 'find']]]]
+                    $this->t('Этот список устарел — поищите заново.'),
+                    ['inline_keyboard' => [[['text' => $this->t('🔍 Найти персону'), 'callback_data' => 'find']]]]
                 );
                 $this->settings->setChatState($chatId, [
                     'state'      => 'await_person',
@@ -1519,6 +1584,6 @@ final class WebhookHandler
             return;
         }
 
-        $this->api->sendMessage($chatId, 'Эта кнопка пока не подключена.');
+        $this->api->sendMessage($chatId, $this->t('Эта кнопка пока не подключена.'));
     }
 }

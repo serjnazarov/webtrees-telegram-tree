@@ -47,7 +47,7 @@ final class PersonInfo
      *
      * «09.07.1909–21.03.1975», «род. 09.07.1983», «ум. 21.03.1975» или пусто.
      */
-    public static function lifespan(Individual $individual): string
+    public static function lifespan(Individual $individual, string $lang = Lang::EN): string
     {
         // isOK() живёт на Date, а format()/minimumDate() — на календарной дате.
         $birthDate = $individual->getBirthDate();
@@ -58,8 +58,8 @@ final class PersonInfo
 
         return match (true) {
             $birthText !== '' && $deathText !== '' => $birthText . '–' . $deathText,
-            $birthText !== ''                     => 'род. ' . $birthText,
-            $deathText !== ''                     => 'ум. ' . $deathText,
+            $birthText !== ''                     => Lang::translate($lang, 'род. ') . $birthText,
+            $deathText !== ''                     => Lang::translate($lang, 'ум. ') . $deathText,
             default                               => '',
         };
     }
@@ -67,10 +67,10 @@ final class PersonInfo
     /**
      * Подпись для кнопки: «Фамилия Имя Отчество, 09.07.1909–21.03.1975».
      */
-    public static function label(Individual $individual): string
+    public static function label(Individual $individual, string $lang = Lang::EN): string
     {
         $name = self::name($individual);
-        $life = self::lifespan($individual);
+        $life = self::lifespan($individual, $lang);
 
         return $life === '' ? $name : $name . ', ' . $life;
     }

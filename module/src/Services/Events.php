@@ -18,12 +18,14 @@ final class Events
 {
     private const CHUNK = 1000;
 
-    private const WEEKDAYS = [
-        1 => 'пн', 2 => 'вт', 3 => 'ср', 4 => 'чт', 5 => 'пт', 6 => 'сб', 7 => 'вс',
-    ];
+    private string $lang;
 
-    public function __construct(private Settings $settings, private Visibility $visibility)
-    {
+    public function __construct(
+        private Settings $settings,
+        private Visibility $visibility,
+        string $lang = Lang::EN
+    ) {
+        $this->lang = Lang::normalize($lang);
     }
 
     /**
@@ -144,7 +146,7 @@ final class Events
                     $total,
                     '',
                     'wedding',
-                    implode(' и ', $spouses),
+                    implode(Lang::translate($this->lang, ' и '), $spouses),
                     $family->getMarriageDate(),
                     $fromYmd,
                     $toYmd,
@@ -179,25 +181,32 @@ final class Events
      *
      * @param array{days: array<string, list<array{type:string,title:string,detail:string}>>, total:int} $collection
      */
-    public static function format(array $collection, DateTimeImmutable $today, int $maxChars = 3800): string
+    public static function format(array $collection, DateTimeImmutable $today, string $lang = Lang::EN, int $maxChars = 3800): string
     {
         if ($collection['days'] === []) {
             return '';
         }
 
+        $lang      = Lang::normalize($lang);
         $todayYmd  = $today->format('Y-m-d');
         $tomorrow  = $today->modify('+1 day')->format('Y-m-d');
         $lines     = [];
+        $weekdays  = [
+            1 => Lang::translate($lang, 'пн'), 2 => Lang::translate($lang, 'вт'),
+            3 => Lang::translate($lang, 'ср'), 4 => Lang::translate($lang, 'чт'),
+            5 => Lang::translate($lang, 'пт'), 6 => Lang::translate($lang, 'сб'),
+            7 => Lang::translate($lang, 'вс'),
+        ];
 
         foreach ($collection['days'] as $ymd => $events) {
             $ts = strtotime($ymd . ' 12:00:00');
 
             if ($ymd === $todayYmd) {
-                $label = 'Сегодня, ' . date('d.m', $ts);
+                $label = Lang::translate($lang, 'Сегодня, {date}', ['date' => date('d.m', $ts)]);
             } elseif ($ymd === $tomorrow) {
-                $label = 'Завтра, ' . date('d.m', $ts);
+                $label = Lang::translate($lang, 'Завтра, {date}', ['date' => date('d.m', $ts)]);
             } else {
-                $label = date('d.m', $ts) . ', ' . (self::WEEKDAYS[(int) date('N', $ts)] ?? '');
+                $label = date('d.m', $ts) . ', ' . ($weekdays[(int) date('N', $ts)] ?? '');
             }
 
             $lines[] = '';
@@ -227,17 +236,18 @@ final class Events
      *
      * @param array{days: array<string, list<array{type:string,title:string,detail:string}>>, total:int} $collection
      */
-    public static function formatDigest(array $collection, DateTimeImmutable $today, int $days): string
+    public static function formatDigest(array $collection, DateTimeImmutable $today, int $days, string $lang = Lang::EN): string
     {
-        $body = self::format($collection, $today);
+        $lang = Lang::normalize($lang);
+        $body = self::format($collection, $today, $lang);
 
         if ($body === '') {
             return '';
         }
 
         $header = $days > 1
-            ? '📅 События на ближайшие ' . $days . " дн.\n\n"
-            : "📅 События на сегодня\n\n";
+            ? Lang::translate($lang, "📅 События на ближайшие {days} дн.\n\n", ['days' => $days])
+            : Lang::translate($lang, "📅 События на сегодня\n\n");
 
         return $header . $body;
     }
@@ -296,42 +306,51 @@ final class Events
     private function birthDetail(int $eventYear, int $birthYear, bool $isDead): string
     {
         if ($birthYear <= 0 || $eventYear < $birthYear) {
-            return 'день рождения';
+            return Lang::translate($this->lang, 'день рождения');
         }
 
         $years = $eventYear - $birthYear;
 
         if ($years <= 0) {
-            return 'день рождения';
+            return Lang::translate($this->lang, 'день рождения');
         }
 
-        $word = self::yearsWord($years);
+        $word = self::yearsWord($years, $this->lang);
 
         if ($isDead || $years >= 110) {
-            return $years . ' ' . $word . ' со дня рождения';
+            return Lang::translate($this->lang, '{years} {word} со дня рождения', ['years' => $years, 'word' => $word]);
         }
 
-        return 'исполняется ' . $years . ' ' . $word;
+        return Lang::translate($this->lang, 'исполняется {years} {word}', ['years' => $years, 'word' => $word]);
     }
 
     private function anniversaryDetail(int $eventYear, int $sourceYear, string $suffix, string $fallback): string
     {
         if ($sourceYear <= 0 || $eventYear < $sourceYear) {
-            return $fallback;
+            return Lang::translate($this->lang, $fallback);
         }
 
         $years = $eventYear - $sourceYear;
 
         if ($years <= 0) {
-            return $fallback;
+            return Lang::translate($this->lang, $fallback);
         }
 
-        return $years . ' ' . self::yearsWord($years) . ' ' . $suffix;
+        return Lang::translate($this->lang, '{years} {word} {suffix}', [
+            'years'  => $years,
+            'word'   => self::yearsWord($years, $this->lang),
+            'suffix' => Lang::translate($this->lang, $suffix),
+        ]);
     }
 
-    private static function yearsWord(int $n): string
+    private static function yearsWord(int $n, string $lang = Lang::RU): string
     {
         $n = abs($n);
+
+        if (Lang::normalize($lang) === Lang::EN) {
+            return $n === 1 ? 'year' : 'years';
+        }
+
         $mod100 = $n % 100;
         $mod10  = $n % 10;
 

@@ -152,35 +152,57 @@ final class CronRunner
         $from       = new DateTimeImmutable('today');
         $to         = $from->modify('+' . max(0, $days - 1) . ' days');
 
-        $collection = (new Events($this->settings, $visibility))->collect(
-            $tree,
-            $from,
-            $to,
-            $this->settings->digestIncludeDeaths()
-        );
-
-        if ($collection['total'] === 0) {
-            return ['ok' => true, 'events' => 0, 'sent' => 0];
-        }
-
-        $text = Events::formatDigest($collection, $from, $days);
-
-        $api  = $this->module->api();
-        $sent = 0;
+        // Group allowed chats by response language so each chat gets the
+        // digest in its own language (forced setting, remembered chat language
+        // or the webtrees locale as fallback).
+        $forced  = $this->settings->language();
+        $byLang  = [];
 
         foreach ($this->settings->allowedChatIds() as $chatId) {
-            try {
-                $result = $api->sendMessage($chatId, $text);
+            $chatLang = $forced === 'auto'
+                ? ($this->settings->chatLanguage($chatId) ?: Lang::current())
+                : $forced;
+            $byLang[Lang::normalize($chatLang)][] = $chatId;
+        }
 
-                if (($result['ok'] ?? false) === true) {
-                    $sent++;
+        $api    = $this->module->api();
+        $sent   = 0;
+        $events = 0;
+
+        foreach ($byLang as $lang => $chatIds) {
+            $collection = (new Events($this->settings, $visibility, $lang))->collect(
+                $tree,
+                $from,
+                $to,
+                $this->settings->digestIncludeDeaths()
+            );
+
+            $events = max($events, (int) $collection['total']);
+
+            if ($collection['total'] === 0) {
+                continue;
+            }
+
+            $text = Events::formatDigest($collection, $from, $days, $lang);
+
+            foreach ($chatIds as $chatId) {
+                try {
+                    $result = $api->sendMessage($chatId, $text);
+
+                    if (($result['ok'] ?? false) === true) {
+                        $sent++;
+                    }
+                } catch (Throwable $ex) {
+                    $this->module->logError('digest', $ex);
                 }
-            } catch (Throwable $ex) {
-                $this->module->logError('digest', $ex);
             }
         }
 
-        return ['ok' => $sent > 0, 'events' => $collection['total'], 'sent' => $sent];
+        if ($events === 0) {
+            return ['ok' => true, 'events' => 0, 'sent' => 0];
+        }
+
+        return ['ok' => $sent > 0, 'events' => $events, 'sent' => $sent];
     }
 
     private function handleTransport(): string

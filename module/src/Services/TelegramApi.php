@@ -257,11 +257,17 @@ final class TelegramApi
      *
      * @return array<string,mixed>
      */
-    public function setMyCommands(array $commands): array
+    public function setMyCommands(array $commands, string $languageCode = ''): array
     {
-        return $this->call('setMyCommands', [
+        $params = [
             'commands' => (string) json_encode($commands, JSON_UNESCAPED_UNICODE),
-        ]);
+        ];
+
+        if ($languageCode !== '') {
+            $params['language_code'] = $languageCode;
+        }
+
+        return $this->call('setMyCommands', $params);
     }
 
     private function redact(string $message): string

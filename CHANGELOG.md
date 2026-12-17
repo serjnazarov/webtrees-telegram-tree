@@ -2,6 +2,19 @@
 
 All notable changes to this module are documented in this file.
 
+## Unreleased
+
+### Features
+
+- Bilingual bot UI (English/Russian): all bot texts, buttons, captions, digest messages, statistics, relationship terms and charts are localized; `language` setting (`auto|ru|en`) chooses by Telegram `language_code` or forces one language.
+- Admin page strings and status messages are translatable through `resources/langs/{en,ru}.php`; admin language follows the webtrees language.
+- Telegram command menu is registered in English (default) and Russian (`language_code=ru`) and refreshed when settings are saved.
+- Bot works only in private chats: messages and callback buttons from groups, supergroups and channels are ignored and conversations cannot mix.
+- Privacy default changed to `respect`; “Show everyone” remains an explicit opt-in with a warning.
+- Webhook handler now fails closed when the secret is empty or does not match `X-Telegram-Bot-Api-Secret-Token`.
+- Update check via `customModuleLatestVersionUrl()` pointing to `VERSION` in this repository, plus an update notice with a GitHub Releases link on the admin page; manual folder replacement documented.
+- Public namespace `Nazarov\Webtrees\Module\TelegramTree`, sanitized docs and examples, GPL-3.0-or-later license.
+
 ## 0.5.0 — 2026-12-17
 
 Initial public pre-release (sanitized import of the 0.5.0 codebase).

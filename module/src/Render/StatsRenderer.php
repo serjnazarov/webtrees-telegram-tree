@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Nazarov\Webtrees\Module\TelegramTree\Render;
 
+use Nazarov\Webtrees\Module\TelegramTree\Services\Lang;
+
 /**
  * PNG-инфографика для /stats: 9 плиток с ключевыми числами дерева.
  */
@@ -20,8 +22,9 @@ final class StatsRenderer
      *
      * @return array{path:string,width:int,height:int}
      */
-    public function render(array $stats, int $maxPixels = 2400): array
+    public function render(array $stats, int $maxPixels = 2400, string $lang = Lang::EN): array
     {
+        $lang = Lang::normalize($lang);
         $parts   = [];
         $parts[] = sprintf(
             '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">',
@@ -32,7 +35,7 @@ final class StatsRenderer
         );
         $parts[] = sprintf('<rect x="-2" y="-2" width="%d" height="%d" fill="#eef2f7"/>', self::W + 4, self::H + 4);
 
-        $title = 'Дерево «' . (string) ($stats['tree_title'] ?? '') . '» в цифрах';
+        $title = Lang::translate($lang, 'Дерево «{title}» в цифрах', ['title' => (string) ($stats['tree_title'] ?? '')]);
         $parts[] = sprintf(
             '<text x="%d" y="62" font-family="DejaVu Sans, sans-serif" font-size="40" font-weight="bold" fill="#12212e">%s</text>',
             self::MARGIN,
@@ -41,7 +44,7 @@ final class StatsRenderer
         $parts[] = sprintf(
             '<text x="%d" y="95" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#5a6b7a">%s</text>',
             self::MARGIN,
-            SvgCanvas::esc('Статистика webtrees · срез на ' . date('d.m.Y'))
+            SvgCanvas::esc(Lang::translate($lang, 'Статистика webtrees · срез на {date}', ['date' => date('d.m.Y')]))
         );
 
         $tileW = (int) floor((self::W - self::MARGIN * 2 - self::GAP * 2) / 3);
@@ -60,58 +63,62 @@ final class StatsRenderer
         $longest   = is_array($stats['longest_lifespan'] ?? null) ? $stats['longest_lifespan'] : null;
         $largest   = (int) ($stats['largest_family'] ?? 0);
 
-        $sexSub = 'мужчин ' . $males . ' · женщин ' . $females;
+        $sexSub = Lang::translate($lang, 'мужчин {m} · женщин {f}', ['m' => $males, 'f' => $females]);
         if ($unknown > 0) {
-            $sexSub .= ' · без пола ' . $unknown;
+            $sexSub .= Lang::translate($lang, ' · без пола {n}', ['n' => $unknown]);
         }
 
         $tiles = [
             [
-                'title' => 'ПЕРСОН',
+                'title' => Lang::translate($lang, 'ПЕРСОН'),
                 'value' => (string) $persons,
                 'sub'   => $sexSub,
             ],
             [
-                'title' => 'СЕМЕЙ',
+                'title' => Lang::translate($lang, 'СЕМЕЙ'),
                 'value' => (string) $families,
-                'sub'   => $largest > 0 ? 'самая большая — ' . $largest . ' детей' : 'нет данных о детях',
+                'sub'   => $largest > 0
+                    ? Lang::translate($lang, 'самая большая — {n} детей', ['n' => $largest])
+                    : Lang::translate($lang, 'нет данных о детях'),
             ],
             [
-                'title' => 'ЖИВЫХ / УМЕРШИХ',
+                'title' => Lang::translate($lang, 'ЖИВЫХ / УМЕРШИХ'),
                 'value' => $living . ' / ' . $deceased,
-                'sub'   => $persons > 0 ? 'доля известных дат смерти: ' . (int) round($deceased * 100 / $persons) . '%' : '',
+                'sub'   => $persons > 0
+                    ? Lang::translate($lang, 'доля известных дат смерти: {pct}%', ['pct' => (int) round($deceased * 100 / $persons)])
+                    : '',
             ],
             [
-                'title' => 'ГОДЫ РОЖДЕНИЯ',
+                'title' => Lang::translate($lang, 'ГОДЫ РОЖДЕНИЯ'),
                 'value' => ($birthMin !== null && $birthMax !== null) ? $birthMin . '–' . $birthMax : '—',
-                'sub'   => 'с датой рождения: ' . $withBirth,
+                'sub'   => Lang::translate($lang, 'с датой рождения: {n}', ['n' => $withBirth]),
             ],
             [
-                'title' => 'СРЕДНЯЯ ЖИЗНЬ',
+                'title' => Lang::translate($lang, 'СРЕДНЯЯ ЖИЗНЬ'),
                 'value' => $stats['avg_lifespan'] !== null
-                    ? $stats['avg_lifespan'] . ' ' . self::yearsWord((int) $stats['avg_lifespan'])
+                    ? $stats['avg_lifespan'] . ' ' . self::yearsWord((int) $stats['avg_lifespan'], $lang)
                     : '—',
-                'sub'   => 'по ' . (int) ($stats['lifespan_count'] ?? 0) . ' персонам с обеими датами',
+                'sub'   => Lang::translate($lang, 'по {n} персонам с обеими датами', ['n' => (int) ($stats['lifespan_count'] ?? 0)]),
             ],
             [
-                'title' => 'ДОЛГОЖИТЕЛЬ',
+                'title' => Lang::translate($lang, 'ДОЛГОЖИТЕЛЬ'),
                 'value' => $longest !== null
-                    ? (int) $longest['years'] . ' ' . self::yearsWord((int) $longest['years'])
+                    ? (int) $longest['years'] . ' ' . self::yearsWord((int) $longest['years'], $lang)
                     : '—',
-                'sub'   => $longest !== null ? (string) $longest['name'] : 'нет полных дат',
+                'sub'   => $longest !== null ? (string) $longest['name'] : Lang::translate($lang, 'нет полных дат'),
             ],
             [
-                'title' => 'ТОП ФАМИЛИЙ',
+                'title' => Lang::translate($lang, 'ТОП ФАМИЛИЙ'),
                 'lines' => $this->listLines($stats['top_surnames'] ?? []),
             ],
             [
-                'title' => 'МЕСТА РОЖДЕНИЯ',
+                'title' => Lang::translate($lang, 'МЕСТА РОЖДЕНИЯ'),
                 'lines' => $this->listLines($stats['top_places'] ?? []),
             ],
             [
-                'title' => 'ПОЛНОТА ДАННЫХ',
+                'title' => Lang::translate($lang, 'ПОЛНОТА ДАННЫХ'),
                 'value' => $persons > 0 ? (int) round($withBirth * 100 / $persons) . '%' : '—',
-                'sub'   => $withBirth . ' из ' . $persons . ' персон с датой рождения',
+                'sub'   => Lang::translate($lang, '{a} из {b} персон с датой рождения', ['a' => $withBirth, 'b' => $persons]),
             ],
         ];
 
@@ -137,9 +144,14 @@ final class StatsRenderer
         ];
     }
 
-    private static function yearsWord(int $n): string
+    private static function yearsWord(int $n, string $lang = Lang::RU): string
     {
-        $n      = abs($n);
+        $n = abs($n);
+
+        if (Lang::normalize($lang) === Lang::EN) {
+            return $n === 1 ? 'year' : 'years';
+        }
+
         $mod100 = $n % 100;
         $mod10  = $n % 10;
 

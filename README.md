@@ -24,8 +24,8 @@ DejaVu Sans is bundled in `module/fonts/` with its license, so Cyrillic names re
 
 1. Copy the `module/` folder into your webtrees installation as `modules_v4/telegram-tree/` (the folder name and module key `_telegram-tree_` must stay the same).
 2. In webtrees: **Administration → Modules → Telegram Tree** → enable the module and open its settings.
-3. Enter the bot token, allowed `chat_id` list, select the tree and privacy mode, and save.
-4. Send any message to the bot: if your chat is not allowed yet, it replies with your `chat_id` and a **Copy ID** button. Paste it into “Allowed chat_ids” and save.
+3. Enter the bot token, allowed `chat_id` list, select the tree, privacy mode and bot language, and save.
+4. Send any message to the bot in a private chat: if your chat is not allowed yet, it replies with your `chat_id` and a **Copy ID** button. Paste it into “Allowed chat_ids” and save. The bot works only in private chats; groups, supergroups and channels are ignored.
 5. Choose how the bot receives messages:
    - **Auto** — webhook if installed, otherwise background poller when `exec()` is available, otherwise Cron polling;
    - **Cron polling** — recommended for shared hosting: copy the Cron URL/command from the admin page and add **one** task every minute in the hosting panel;
@@ -49,13 +49,27 @@ The admin page contains a “What does this mean?” summary with plain-language
 | `/cancel` | Cancel the current step |
 | `/help` | What the bot can do |
 
+## Language
+
+- `auto` (default) — replies in Russian or English based on the Telegram `language_code` of the user;
+- `ru` or `en` — force one language for the bot.
+- The Telegram command menu is registered in English (default) and Russian (`language_code=ru`), and refreshed on settings save. The admin page uses the webtrees language.
+- All bot commands, buttons, captions, digest messages, statistics, relationship terms and charts are localized.
+
 ## Privacy and access
 
 - The bot only answers Telegram `chat_id`s from the allowed list (fail-closed).
+- Private chats only: messages and callback buttons from groups, supergroups and channels are ignored.
 - **Privacy mode**:
-  - `respect` is recommended for public sites: hidden living people are filtered out (shown as “Hidden” where a chart needs them);
-  - `all` makes the bot read the tree with administrator rights — use only on closed family sites where every allowed chat is trusted.
+  - `respect` is the default and is recommended for public sites: hidden living people are filtered out (shown as “Hidden” / «Скрыто» where a chart needs them);
+  - `all` is an explicit opt-in: the bot reads the tree with administrator rights — use only on closed family sites where every allowed chat is trusted.
 - The module never writes to genealogy data; it only reads.
+
+## Updates
+
+- The module exposes `customModuleLatestVersionUrl()` pointing to the `VERSION` file in this repository; webtrees checks it once a day (cached for 24 hours) and shows an update notice in the control panel when a newer version exists.
+- The admin page also shows a notice with a link to [GitHub Releases](https://github.com/serjnazarov/webtrees-telegram-tree/releases) when a newer version is available.
+- There is no auto-installer: replace the `modules_v4/telegram-tree/` folder with the new `module/` contents. Settings (including the token, allow-list and dialog state) live in the webtrees database and are kept; restart the background poller from the admin page if you use one.
 
 ## Delivery notes
 

@@ -28,9 +28,12 @@ final class ChartData
 
     private Visibility $visibility;
 
-    public function __construct(private Settings $settings)
+    private string $lang;
+
+    public function __construct(private Settings $settings, string $lang = Lang::EN)
     {
         $this->visibility = new Visibility($settings);
+        $this->lang       = Lang::normalize($lang);
     }
 
     /**
@@ -69,7 +72,7 @@ final class ChartData
             $seen[$xref]   = true;
             $visible       = $this->visibility->canShowIndividual($person);
             $people[$xref] = [
-                'name'  => $visible ? PersonInfo::name($person) : 'Скрыто',
+                'name'  => $visible ? PersonInfo::name($person) : Lang::translate($this->lang, 'Скрыто'),
                 'dates' => $visible ? PersonInfo::lifespan($person) : '',
             ];
 

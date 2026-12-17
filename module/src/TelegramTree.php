@@ -19,9 +19,11 @@ use Fisharebest\Webtrees\Webtrees;
 use Fisharebest\Webtrees\View;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Throwable;
 use Nazarov\Webtrees\Module\TelegramTree\Http\WebhookHandler;
 use Nazarov\Webtrees\Module\TelegramTree\Services\CronRunner;
 use Nazarov\Webtrees\Module\TelegramTree\Services\FontLocator;
+use Nazarov\Webtrees\Module\TelegramTree\Services\Lang;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Settings;
 use Nazarov\Webtrees\Module\TelegramTree\Services\SitePaths;
 use Nazarov\Webtrees\Module\TelegramTree\Services\TelegramApi;
@@ -81,6 +83,15 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
     public function customModuleSupportUrl(): string
     {
         return self::CUSTOM_WEBSITE . '/issues';
+    }
+
+    /**
+     * webtrees fetches this URL once a day and compares the first line with
+     * customModuleVersion(); update the VERSION file in the repository on release.
+     */
+    public function customModuleLatestVersionUrl(): string
+    {
+        return 'https://raw.githubusercontent.com/serjnazarov/webtrees-telegram-tree/main/VERSION';
     }
 
     public function resourcesFolder(): string
@@ -306,24 +317,60 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         return $this->viewResponse($this->name() . '::admin', $this->adminParams($request));
     }
 
+    private function lt(string $text, array $replace = []): string
+    {
+        return Lang::translate(Lang::current(), $text, $replace);
+    }
+
     /**
      * Команды для меню Telegram (кнопка «Меню» и подсказка при вводе «/»).
      *
      * @return list<array{command:string,description:string}>
      */
-    private function botCommands(): array
+    private function botCommands(string|null $lang = null): array
     {
-        return [
-            ['command' => 'find', 'description' => 'Найти персону и построить дерево'],
-            ['command' => 'today', 'description' => 'Дни рождения, свадьбы и даты'],
-            ['command' => 'related', 'description' => 'Как связаны два человека'],
-            ['command' => 'me', 'description' => 'Я в дереве — моя карточка и родня'],
-            ['command' => 'stats', 'description' => 'Статистика дерева'],
-            ['command' => 'digest', 'description' => 'Прислать дайджест'],
-            ['command' => 'menu', 'description' => 'Меню бота'],
-            ['command' => 'cancel', 'description' => 'Отменить действие'],
-            ['command' => 'help', 'description' => 'Что умеет бот'],
+        $lang = $lang === null ? Lang::current() : Lang::normalize($lang);
+
+        $descriptions = [
+            'find'    => 'Найти персону и построить дерево',
+            'today'   => 'Дни рождения, свадьбы и даты',
+            'related' => 'Как связаны два человека',
+            'me'      => 'Я в дереве — моя карточка и родня',
+            'stats'   => 'Статистика дерева',
+            'digest'  => 'Прислать дайджест',
+            'menu'    => 'Меню бота',
+            'cancel'  => 'Отменить действие',
+            'help'    => 'Что умеет бот',
         ];
+
+        $commands = [];
+
+        foreach ($descriptions as $command => $description) {
+            $commands[] = [
+                'command'     => $command,
+                'description' => Lang::translate($lang, $description),
+            ];
+        }
+
+        return $commands;
+    }
+
+    /**
+     * Register the command menu in English (default) and Russian.
+     */
+    private function syncBotCommands(): void
+    {
+        if ($this->settings()->botToken() === '') {
+            return;
+        }
+
+        try {
+            $api = $this->api();
+            $api->setMyCommands($this->botCommands(Lang::EN));
+            $api->setMyCommands($this->botCommands(Lang::RU), Lang::RU);
+        } catch (Throwable $ex) {
+            $this->logError('commands', $ex);
+        }
     }
 
     private function saveAdminSettings(ServerRequestInterface $request): void
@@ -338,7 +385,8 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
             'max_pixels'       => $body->string('max_pixels', '4000'),
             'tree_id'          => $body->string('tree_id', '1'),
             'delivery_mode'    => $body->string('delivery_mode', 'auto'),
-            'privacy_mode'     => $body->string('privacy_mode', 'all'),
+            'privacy_mode'     => $body->string('privacy_mode', 'respect'),
+            'language'         => $body->string('language', 'auto'),
             'digest_frequency' => $body->string('digest_frequency', 'off'),
             'digest_time'      => $body->string('digest_time', '09:00'),
             'digest_weekday'   => $body->string('digest_weekday', '1'),
@@ -374,29 +422,17 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         }
 
         if ($action === 'save') {
-            FlashMessages::addMessage(I18N::translate('Settings saved.'), 'success');
-
-            // Заодно обновляем меню команд у Telegram, если токен уже есть.
-            if ($this->settings()->botToken() !== '') {
-                try {
-                    $this->api()->setMyCommands($this->botCommands());
-                } catch (Throwable $ex) {
-                    $this->logError('commands', $ex);
-                }
-            }
+            FlashMessages::addMessage($this->lt('Настройки сохранены.'), 'success');
+            $this->syncBotCommands();
         }
 
         if ($action === 'bot_commands') {
             try {
-                $result = $this->api()->setMyCommands($this->botCommands());
-                $ok     = ($result['ok'] ?? false) === true;
-                FlashMessages::addMessage(
-                    $ok ? 'Меню команд в Telegram обновлено.' : 'Telegram не принял список команд: ' . (string) ($result['description'] ?? ''),
-                    $ok ? 'success' : 'danger'
-                );
+                $this->syncBotCommands();
+                FlashMessages::addMessage($this->lt('Меню команд в Telegram обновлено.'), 'success');
             } catch (Throwable $ex) {
                 $this->logError('commands', $ex);
-                FlashMessages::addMessage('Не удалось обновить меню команд в Telegram.', 'danger');
+                FlashMessages::addMessage($this->lt('Не удалось обновить меню команд в Telegram.'), 'danger');
             }
         }
 
@@ -408,7 +444,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         if ($action === 'digest_send') {
             if ($this->settings()->digestFrequency() === 'off') {
                 FlashMessages::addMessage(
-                    'Дайджест выключен — включите его в разделе «3. Дайджест дней рождения и годовщин» и сохраните настройки.',
+                    $this->lt('Дайджест выключен — включите его в разделе «3. Дайджест дней рождения и годовщин» и сохраните настройки.'),
                     'warning'
                 );
             } else {
@@ -417,12 +453,12 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
                 $sent   = (int) ($result['sent'] ?? 0);
 
                 if ($events === 0) {
-                    FlashMessages::addMessage('Дайджест: на выбранный период событий нет — сообщение не отправлялось.', 'warning');
+                    FlashMessages::addMessage($this->lt('Дайджест: на выбранный период событий нет — сообщение не отправлялось.'), 'warning');
                 } elseif ($sent > 0) {
-                    FlashMessages::addMessage('Дайджест отправлен: сообщений ' . $sent . ', событий ' . $events . '.', 'success');
+                    FlashMessages::addMessage($this->lt('Дайджест отправлен: сообщений {sent}, событий {events}.', ['sent' => $sent, 'events' => $events]), 'success');
                 } else {
                     FlashMessages::addMessage(
-                        'Дайджест: события есть (' . $events . '), но отправить не удалось — проверьте токен и разрешённые chat_id.',
+                        $this->lt('Дайджест: события есть ({events}), но отправить не удалось — проверьте токен и разрешённые chat_id.', ['events' => $events]),
                         'warning'
                     );
                 }
@@ -439,7 +475,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
                 $this->settings()->setWebhookInstalled(true);
             }
 
-            $this->flashTelegramResult($result, I18N::translate('Webhook installed.'));
+            $this->flashTelegramResult($result, $this->lt('Вебхук установлен.'));
         }
 
         if ($action === 'webhook_delete') {
@@ -450,22 +486,22 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
                 $this->settings()->setWebhookInstalled(false);
             }
 
-            $this->flashTelegramResult($result, I18N::translate('Webhook removed.'));
+            $this->flashTelegramResult($result, $this->lt('Вебхук снят.'));
         }
 
         if ($action === 'poller_restart') {
             if ($this->settings()->botToken() === '') {
-                FlashMessages::addMessage(I18N::translate('Save the bot token first.'), 'danger');
+                FlashMessages::addMessage($this->lt('Сначала сохраните токен бота.'), 'danger');
             } else {
                 $this->stopPoller();
                 $this->startPoller();
-                FlashMessages::addMessage(I18N::translate('Poller restarted.'), 'success');
+                FlashMessages::addMessage($this->lt('Поллер перезапущен.'), 'success');
             }
         }
 
         if ($action === 'poller_stop') {
             $this->stopPoller();
-            FlashMessages::addMessage(I18N::translate('Poller stopped.'), 'success');
+            FlashMessages::addMessage($this->lt('Поллер остановлен.'), 'success');
         }
 
         return redirect(route('module', ['module' => $this->name(), 'action' => 'Admin']));
@@ -518,6 +554,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
             'poller_running' => $this->pollerRunning(),
             'diagnostics'    => $diagnostics,
             'status_summary' => $this->statusSummary($webhookInfo, $botMe, $diagnostics),
+            'latest_version' => $this->customModuleLatestVersion(),
         ];
     }
 
@@ -637,14 +674,14 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
 
         // 1. Telegram
         if ($this->settings()->botToken() === '') {
-            $statuses[] = ['level' => 'bad', 'text' => 'Бот: токен не указан — вставьте токен в разделе 1.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Бот: токен не указан — вставьте токен в разделе 1.')];
         } elseif (is_array($botMe) && ($botMe['ok'] ?? false) === true && is_array($botMe['result'] ?? null)
             && !empty($botMe['result']['username'])) {
-            $statuses[] = ['level' => 'ok', 'text' => 'Бот подключён к Telegram: @' . (string) $botMe['result']['username'] . '.'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Бот подключён к Telegram: @{username}.', ['username' => (string) $botMe['result']['username']])];
         } elseif (is_string($botMe) && $botMe !== '') {
-            $statuses[] = ['level' => 'bad', 'text' => 'Бот: Telegram не отвечает (' . $botMe . ') — проверьте токен и доступ в интернет.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Бот: Telegram не отвечает ({error}) — проверьте токен и доступ в интернет.', ['error' => $botMe])];
         } else {
-            $statuses[] = ['level' => 'bad', 'text' => 'Бот: не удалось проверить связь с Telegram.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Бот: не удалось проверить связь с Telegram.')];
         }
 
         // 2. Окружение для картинок (exec() — необязательная возможность, не считаем поломкой)
@@ -654,10 +691,10 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         ));
 
         if ($badDiagnostics === []) {
-            $statuses[] = ['level' => 'ok', 'text' => 'Картинки: всё готово (PHP ' . PHP_VERSION . ', Imagick, SVG, шрифт DejaVu).'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Картинки: всё готово (PHP {php}, Imagick, SVG, шрифт DejaVu).', ['php' => PHP_VERSION])];
         } else {
             $labels = array_map(static fn (array $d): string => (string) $d['label'], $badDiagnostics);
-            $statuses[] = ['level' => 'bad', 'text' => 'Картинки: не хватает — ' . implode(', ', $labels) . '. Подробности в разделе 4.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Картинки: не хватает — {labels}. Подробности в разделе 4.', ['labels' => implode(', ', $labels)])];
         }
 
         // 3. Приём сообщений
@@ -670,42 +707,52 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
 
         if ($mode === 'webhook' || $url !== '') {
             $statuses[] = $url !== ''
-                ? ['level' => 'ok', 'text' => 'Приём сообщений: через вебхук.']
-                : ['level' => 'bad', 'text' => 'Приём сообщений: выбран вебхук, но он не установлен — нажмите «Установить» в разделе 2.'];
+                ? ['level' => 'ok', 'text' => $this->lt('Приём сообщений: через вебхук.')]
+                : ['level' => 'bad', 'text' => $this->lt('Приём сообщений: выбран вебхук, но он не установлен — нажмите «Установить» в разделе 2.')];
         } elseif ($poller) {
-            $statuses[] = ['level' => 'ok', 'text' => 'Приём сообщений: фоновый поллер запущен.'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Приём сообщений: фоновый поллер запущен.')];
         } elseif ($mode !== 'daemon' && $cronFresh) {
-            $statuses[] = ['level' => 'ok', 'text' => 'Приём сообщений: работает через Cron-опрос (запуск ' . $cronMinutes . ' мин назад).'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Приём сообщений: работает через Cron-опрос (запуск {minutes} мин назад).', ['minutes' => $cronMinutes])];
         } elseif ($mode === 'daemon') {
-            $statuses[] = ['level' => 'bad', 'text' => 'Приём сообщений: выбран фоновый процесс, но поллер не запущен — нажмите «Перезапустить поллер» или включите Cron.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Приём сообщений: выбран фоновый процесс, но поллер не запущен — нажмите «Перезапустить поллер» или включите Cron.')];
         } else {
-            $statuses[] = ['level' => 'bad', 'text' => 'Приём сообщений не работает: добавьте Cron-задачу в раздел 2 (или установите вебхук/запустите поллер).'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Приём сообщений не работает: добавьте Cron-задачу в раздел 2 (или установите вебхук/запустите поллер).')];
         }
 
         // 4. Cron
         if ($lastCron === 0) {
-            $statuses[] = ['level' => 'bad', 'text' => 'Cron ещё не запускался: добавьте задачу раз в минуту в разделе 2 — иначе не будет дайджеста, а без вебхука/поллера и ответов.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Cron ещё не запускался: добавьте задачу раз в минуту в разделе 2 — иначе не будет дайджеста, а без вебхука/поллера и ответов.')];
         } elseif (!$cronFresh) {
-            $statuses[] = ['level' => 'bad', 'text' => 'Cron не запускался ' . $cronMinutes . ' мин — проверьте задачу в планировщике хостинга.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Cron не запускался {minutes} мин — проверьте задачу в планировщике хостинга.', ['minutes' => $cronMinutes])];
         } else {
-            $statuses[] = ['level' => 'ok', 'text' => 'Cron работает: последний запуск ' . $cronMinutes . ' мин назад.'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Cron работает: последний запуск {minutes} мин назад.', ['minutes' => $cronMinutes])];
         }
 
         // 5. Дайджест
         $freq = $this->settings()->digestFrequency();
 
         if ($freq === 'off') {
-            $statuses[] = ['level' => 'warn', 'text' => 'Дайджест выключен (это необязательно). Включить можно в разделе 3.'];
+            $statuses[] = ['level' => 'warn', 'text' => $this->lt('Дайджест выключен (это необязательно). Включить можно в разделе 3.')];
         } else {
-            $weekdays = [1 => 'понедельник', 2 => 'вторник', 3 => 'среда', 4 => 'четверг', 5 => 'пятница', 6 => 'суббота', 7 => 'воскресенье'];
+            $weekdays = [
+                1 => $this->lt('понедельник'), 2 => $this->lt('вторник'), 3 => $this->lt('среда'),
+                4 => $this->lt('четверг'), 5 => $this->lt('пятница'), 6 => $this->lt('суббота'),
+                7 => $this->lt('воскресенье'),
+            ];
             $when     = $freq === 'weekly'
-                ? 'еженедельно, ' . ($weekdays[$this->settings()->digestWeekday()] ?? '') . ', ' . $this->settings()->digestTime()
-                : 'ежедневно в ' . $this->settings()->digestTime();
+                ? $this->lt('еженедельно, {weekday}, {time}', [
+                    'weekday' => $weekdays[$this->settings()->digestWeekday()] ?? '',
+                    'time'    => $this->settings()->digestTime(),
+                ])
+                : $this->lt('ежедневно в {time}', ['time' => $this->settings()->digestTime()]);
 
             $statuses[] = [
                 'level' => 'ok',
-                'text'  => 'Дайджест включён: ' . $when . ', горизонт ' . $this->settings()->digestHorizon()
-                    . ' дн. Сейчас по времени расписания: ' . date('d.m.Y H:i') . '.',
+                'text'  => $this->lt('Дайджест включён: {when}, горизонт {days} дн. Сейчас по времени расписания: {now}.', [
+                    'when'  => $when,
+                    'days'  => $this->settings()->digestHorizon(),
+                    'now'   => date('d.m.Y H:i'),
+                ]),
             ];
         }
 
@@ -713,9 +760,9 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         $allowed = $this->settings()->allowedChatIds();
 
         if ($allowed === []) {
-            $statuses[] = ['level' => 'bad', 'text' => 'Белый список chat_id пуст — бот никого не пустит. Добавьте свой chat_id в разделе 1.'];
+            $statuses[] = ['level' => 'bad', 'text' => $this->lt('Белый список chat_id пуст — бот никого не пустит. Добавьте свой chat_id в разделе 1.')];
         } else {
-            $statuses[] = ['level' => 'ok', 'text' => 'Доступ разрешён для chat_id: ' . count($allowed) . '.'];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Доступ разрешён для chat_id: {n}.', ['n' => count($allowed)])];
         }
 
         return $statuses;
@@ -734,7 +781,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
 
         $description = (string) ($result['description'] ?? 'unknown error');
         FlashMessages::addMessage(
-            I18N::translate('Telegram error:') . ' ' . $description,
+            $this->lt('Ошибка Telegram:') . ' ' . $description,
             'danger'
         );
     }

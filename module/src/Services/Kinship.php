@@ -21,8 +21,16 @@ final class Kinship
     private const MAX_DEPTH = 12;
     private const MAX_NODES = 800;
 
-    public function __construct(private Visibility $visibility)
+    private string $lang;
+
+    private function t(string $text, array $replace = []): string
     {
+        return Lang::translate($this->lang, $text, $replace);
+    }
+
+    public function __construct(private Visibility $visibility, string $lang = Lang::EN)
+    {
+        $this->lang = Lang::normalize($lang);
     }
 
     /**
@@ -35,11 +43,11 @@ final class Kinship
         $b       = $factory->make($xrefB, $tree);
 
         if (!$a instanceof Individual || !$b instanceof Individual) {
-            return ['ok' => false, 'reason' => 'missing', 'text' => 'Не нашёл одну из выбранных персон в дереве.'];
+            return ['ok' => false, 'reason' => 'missing', 'text' => $this->t('Не нашёл одну из выбранных персон в дереве.')];
         }
 
         if (!$this->visibility->canShowIndividual($a) || !$this->visibility->canShowIndividual($b)) {
-            return ['ok' => false, 'reason' => 'hidden', 'text' => 'Одна из персон скрыта настройками приватности.'];
+            return ['ok' => false, 'reason' => 'hidden', 'text' => $this->t('Одна из персон скрыта настройками приватности.')];
         }
 
         $dataA = $this->personData($a);
@@ -49,7 +57,7 @@ final class Kinship
             return [
                 'ok'      => false,
                 'reason'  => 'self',
-                'text'    => 'Это один и тот же человек: ' . $dataA['name'] . '.',
+                'text'    => $this->t('Это один и тот же человек: {name}.', ['name' => $dataA['name']]),
                 'drawable' => false,
             ];
         }
@@ -63,7 +71,9 @@ final class Kinship
                 return [
                     'ok'       => false,
                     'reason'   => 'former_spouse',
-                    'text'     => $dataA['name'] . ' и ' . $dataB['name'] . ' — бывшие супруги (развод ' . $divorced . ').',
+                    'text'     => $this->t('{a} и {b} — бывшие супруги (развод {date}).', [
+                        'a' => $dataA['name'], 'b' => $dataB['name'], 'date' => $divorced,
+                    ]),
                     'drawable' => false,
                 ];
             }
@@ -71,7 +81,7 @@ final class Kinship
             return [
                 'ok'       => false,
                 'reason'   => 'spouse',
-                'text'     => $dataA['name'] . ' и ' . $dataB['name'] . ' — супруги.',
+                'text'     => $this->t('{a} и {b} — супруги.', ['a' => $dataA['name'], 'b' => $dataB['name']]),
                 'drawable' => false,
             ];
         }
@@ -98,7 +108,7 @@ final class Kinship
             return [
                 'ok'       => false,
                 'reason'   => 'limit',
-                'text'     => 'Общего предка не нашёл: родство дальше 12 колен или дерево очень большое.',
+                'text'     => $this->t('Общего предка не нашёл: родство дальше 12 колен или дерево очень большое.'),
                 'drawable' => false,
             ];
         }
@@ -106,7 +116,7 @@ final class Kinship
         return [
             'ok'       => false,
             'reason'   => 'none',
-            'text'     => 'Общего предка в данных не нашлось — возможно, один из них приёмный или ветви не соединены в дереве.',
+            'text'     => $this->t('Общего предка в данных не нашлось — возможно, один из них приёмный или ветви не соединены в дереве.'),
             'drawable' => false,
         ];
     }
@@ -236,8 +246,11 @@ final class Kinship
                 return [
                     'ok'       => true,
                     'reason'   => 'inlaw',
-                    'text'     => 'Кровного родства нет. ' . $nameB . ' — супруг(а) ' . PersonInfo::name($spouse)
-                        . ', который приходится вам как ' . $term . '.',
+                    'text'     => $this->t('Кровного родства нет. {name_b} — супруг(а) {spouse}, который приходится вам как {term}.', [
+                        'name_b' => $nameB,
+                        'spouse' => PersonInfo::name($spouse),
+                        'term'   => $term,
+                    ]),
                     'drawable' => false,
                 ];
             }
@@ -257,8 +270,12 @@ final class Kinship
                 return [
                     'ok'       => true,
                     'reason'   => 'inlaw',
-                    'text'     => 'Кровного родства нет. ' . $nameA . ' — супруг(а) ' . PersonInfo::name($spouse)
-                        . ', который приходится вам (' . $nameB . ') как ' . $term . '.',
+                    'text'     => $this->t('Кровного родства нет. {name_a} — супруг(а) {spouse}, который приходится вам ({name_b}) как {term}.', [
+                        'name_a'   => $nameA,
+                        'name_b'   => $nameB,
+                        'spouse'   => PersonInfo::name($spouse),
+                        'term'     => $term,
+                    ]),
                     'drawable' => false,
                 ];
             }
@@ -275,8 +292,8 @@ final class Kinship
         $a     = (string) $res['a']['name'];
         $b     = (string) $res['b']['name'];
         $lines = [
-            $a . ' для ' . $b . ' — ' . $res['term_a_for_b'] . '.',
-            $b . ' для ' . $a . ' — ' . $res['term_b_for_a'] . '.',
+            $this->t('{a} для {b} — {term}.', ['a' => $a, 'b' => $b, 'term' => $res['term_a_for_b']]),
+            $this->t('{b} для {a} — {term}.', ['a' => $a, 'b' => $b, 'term' => $res['term_b_for_a']]),
         ];
 
         $common = $res['common'];
@@ -287,13 +304,13 @@ final class Kinship
                 $label .= ' (' . $common['dates'] . ')';
             }
 
-            $lines[] = 'Общий предок: ' . $label . '.';
+            $lines[] = $this->t('Общий предок: {label}.', ['label' => $label]);
         }
 
         $removed = abs((int) $res['dist_a'] - (int) $res['dist_b']);
 
         if ($removed > 1) {
-            $lines[] = 'Разница поколений: ' . $removed . '.';
+            $lines[] = $this->t('Разница поколений: {n}.', ['n' => $removed]);
         }
 
         return implode("\n", $lines);
@@ -510,6 +527,19 @@ final class Kinship
 
     private function cousinTerm(int $degree, string $sex): string
     {
+        if ($this->lang === Lang::EN) {
+            if ($degree <= 0) {
+                return self::genderSuffix($sex, 'brother', 'sister', 'sibling');
+            }
+
+            $ordinals = [
+                1 => 'first', 2 => 'second', 3 => 'third', 4 => 'fourth', 5 => 'fifth',
+                6 => 'sixth', 7 => 'seventh', 8 => 'eighth', 9 => 'ninth', 10 => 'tenth',
+            ];
+
+            return ($ordinals[$degree] ?? $degree . 'th') . ' cousin';
+        }
+
         $who = self::genderSuffix($sex, 'брат', 'сестра', 'брат/сестра');
 
         if ($degree <= 0) {
@@ -519,12 +549,40 @@ final class Kinship
         return $this->adjective($degree, $sex) . ' ' . $who;
     }
 
+    private function removedPhrase(int $removed): string
+    {
+        $words = [
+            1 => 'once removed', 2 => 'twice removed', 3 => 'three times removed',
+            4 => 'four times removed', 5 => 'five times removed', 6 => 'six times removed',
+        ];
+
+        return $words[$removed] ?? ($removed . ' times removed');
+    }
+
     /**
      * Термин для старшего поколения (кто A приходится B, если A ближе к общему
      * предку): дядя, двоюродный дядя, двоюродный дед, двоюродный прадед и т.д.
      */
     private function olderTerm(int $small, int $removed, string $sex): string
     {
+        if ($this->lang === Lang::EN) {
+            if ($removed <= 1) {
+                if ($small - 1 <= 0) {
+                    return self::genderSuffix($sex, 'uncle', 'aunt', 'uncle/aunt');
+                }
+
+                return $this->cousinTerm($small - 1, $sex) . ' once removed (older generation)';
+            }
+
+            if ($small <= 1) {
+                $prefix = str_repeat('great-', max(0, $removed - 2)) . 'great-';
+
+                return $prefix . self::genderSuffix($sex, 'uncle', 'aunt', 'uncle/aunt');
+            }
+
+            return $this->cousinTerm($small, $sex) . ' ' . $this->removedPhrase($removed) . ' (older generation)';
+        }
+
         if ($removed <= 1) {
             $who = self::genderSuffix($sex, 'дядя', 'тётя', 'дядя/тётя');
 
@@ -546,6 +604,25 @@ final class Kinship
     private function youngerTerm(int $small, int $removed, string $sex): string
     {
         $degree = max(0, $small - 1);
+
+        if ($this->lang === Lang::EN) {
+            if ($degree <= 0) {
+                $who = self::genderSuffix($sex, 'nephew', 'niece', 'nephew/niece');
+
+                if ($removed >= 2) {
+                    $who = str_repeat('great-', max(0, $removed - 2)) . 'grand' . $who;
+                }
+
+                return $who;
+            }
+
+            if ($removed <= 0) {
+                return $this->cousinTerm($degree, $sex);
+            }
+
+            return $this->cousinTerm($degree, $sex) . ' ' . $this->removedPhrase($removed) . ' (younger generation)';
+        }
+
         $who    = self::genderSuffix($sex, 'племянник', 'племянница', 'племянник/племянница');
 
         if ($removed >= 2) {
@@ -559,6 +636,15 @@ final class Kinship
 
     private function ancestorTerm(int $dist, string $sex): string
     {
+        if ($this->lang === Lang::EN) {
+            if ($dist <= 1) {
+                return self::genderSuffix($sex, 'father', 'mother', 'parent');
+            }
+
+            return str_repeat('great-', max(0, $dist - 2))
+                . 'grand' . self::genderSuffix($sex, 'father', 'mother', 'parent');
+        }
+
         if ($dist <= 1) {
             return self::genderSuffix($sex, 'отец', 'мать', 'отец/мать');
         }
@@ -570,6 +656,15 @@ final class Kinship
 
     private function descendantTerm(int $dist, string $sex): string
     {
+        if ($this->lang === Lang::EN) {
+            if ($dist <= 1) {
+                return self::genderSuffix($sex, 'son', 'daughter', 'child');
+            }
+
+            return str_repeat('great-', max(0, $dist - 2))
+                . 'grand' . self::genderSuffix($sex, 'son', 'daughter', 'child');
+        }
+
         if ($dist <= 1) {
             return self::genderSuffix($sex, 'сын', 'дочь', 'сын/дочь');
         }

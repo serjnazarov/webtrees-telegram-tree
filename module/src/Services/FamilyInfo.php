@@ -152,18 +152,18 @@ final class FamilyInfo
      *
      * @param list<Individual> $people
      */
-    public function listLabels(array $people, int $limit = 8): string
+    public function listLabels(array $people, int $limit = 8, string $lang = Lang::EN): string
     {
         $labels = [];
 
         foreach (array_slice($people, 0, $limit) as $person) {
-            $labels[] = PersonInfo::label($person);
+            $labels[] = PersonInfo::label($person, $lang);
         }
 
         $text = implode("\n• ", $labels);
 
         if (count($people) > $limit) {
-            $text .= "\n… и ещё " . (count($people) - $limit);
+            $text .= "\n" . Lang::translate($lang, '… и ещё {n}', ['n' => count($people) - $limit]);
         }
 
         return $text;

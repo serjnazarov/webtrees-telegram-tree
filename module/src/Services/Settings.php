@@ -78,11 +78,42 @@ final class Settings
 
     public function privacyMode(): string
     {
-        $mode = $this->get('privacy_mode', Visibility::MODE_ALL);
+        // Public default: respect webtrees privacy. "all" is an explicit opt-in
+        // for closed family sites (the bot then reads with admin rights).
+        $mode = $this->get('privacy_mode', Visibility::MODE_RESPECT);
 
         return in_array($mode, [Visibility::MODE_ALL, Visibility::MODE_RESPECT], true)
             ? $mode
-            : Visibility::MODE_ALL;
+            : Visibility::MODE_RESPECT;
+    }
+
+    /**
+     * Bot UI language: auto (Telegram language_code), en or ru.
+     */
+    public function language(): string
+    {
+        $lang = $this->get('language', 'auto');
+
+        return in_array($lang, ['auto', Lang::EN, Lang::RU], true) ? $lang : 'auto';
+    }
+
+    /**
+     * Last known language for a chat (used for scheduled digests).
+     */
+    public function chatLanguage(int $chatId): string
+    {
+        $lang = $this->get('lang_' . $chatId, '');
+
+        return in_array($lang, [Lang::EN, Lang::RU], true) ? $lang : '';
+    }
+
+    public function setChatLanguage(int $chatId, string $lang): void
+    {
+        $lang = Lang::normalize($lang);
+
+        if ($this->chatLanguage($chatId) !== $lang) {
+            $this->set('lang_' . $chatId, $lang);
+        }
     }
 
     public function digestFrequency(): string
@@ -397,7 +428,7 @@ final class Settings
     {
         $allowed = [
             'bot_token', 'allowed_chat_ids', 'default_depth', 'max_pixels', 'tree_id', 'proxy',
-            'delivery_mode', 'privacy_mode',
+            'delivery_mode', 'privacy_mode', 'language',
             'digest_frequency', 'digest_time', 'digest_weekday', 'digest_days', 'digest_include_death',
         ];
 
