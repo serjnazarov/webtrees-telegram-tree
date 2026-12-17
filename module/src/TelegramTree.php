@@ -48,7 +48,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
     use ViewResponseTrait;
 
     public const CUSTOM_AUTHOR    = 'Sergey Nazarov';
-    public const CUSTOM_VERSION   = '0.5.0';
+    public const CUSTOM_VERSION   = '0.6.0';
     public const CUSTOM_WEBSITE   = 'https://github.com/serjnazarov/webtrees-telegram-tree';
 
     /**

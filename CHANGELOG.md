@@ -4,6 +4,8 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.6.0 — 2026-12-17
+
 ### Features
 
 - Bilingual bot UI (English/Russian): all bot texts, buttons, captions, digest messages, statistics, relationship terms and charts are localized; `language` setting (`auto|ru|en`) chooses by Telegram `language_code` or forces one language.
