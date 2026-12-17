@@ -1,0 +1,493 @@
+<?php
+
+declare(strict_types=1);
+
+use Nazarov\Webtrees\Module\TelegramTree\Services\Settings;
+use Nazarov\Webtrees\Module\TelegramTree\TelegramTree;
+
+/**
+ * @var string              $title
+ * @var TelegramTree        $module
+ * @var Settings            $settings
+ * @var string              $webhook_url
+ * @var array<string,mixed>|string $webhook_info
+ * @var array<int,string>   $trees
+ * @var string              $cron_url
+ * @var string              $cron_key
+ * @var string              $cron_log
+ * @var int                 $cron_last_at
+ * @var array<string,mixed> $cron_last_result
+ * @var bool                $poller_running
+ * @var list<array{label:string,value:string,ok:bool|null}> $diagnostics
+ * @var list<array{level:string,text:string}> $status_summary
+ */
+
+$token       = $settings->botToken();
+$tokenSet    = $token !== '';
+$tokenLen    = mb_strlen($token);
+$proxySet    = $settings->proxy() !== '';
+$info        = is_array($webhook_info) ? $webhook_info : [];
+$infoError   = is_string($webhook_info) ? $webhook_info : '';
+$url         = (string) ($info['url'] ?? '');
+$pending     = (int) ($info['pending_update_count'] ?? 0);
+$lastError   = (string) ($info['last_error_message'] ?? '');
+$lastErrorTs = (int) ($info['last_error_date'] ?? 0);
+$ipAddress   = (string) ($info['ip_address'] ?? '');
+$maxConn     = (int) ($info['max_connections'] ?? 0);
+
+$delivery      = $settings->deliveryMode();
+$privacy       = $settings->privacyMode();
+$freq          = $settings->digestFrequency();
+$digestTime    = $settings->digestTime();
+$digestWeekday = $settings->digestWeekday();
+$digestDays    = $settings->get('digest_days');
+$digestHorizon = $settings->digestHorizon();
+$includeDeaths = $settings->digestIncludeDeaths();
+
+$cronLastAt  = (int) ($cron_last_at ?? 0);
+$cronMinutes = $cronLastAt > 0 ? max(0, (int) floor((time() - $cronLastAt) / 60)) : null;
+$cronFresh   = $cronMinutes !== null && $cronMinutes <= 15;
+$lastTransport = (string) ($cron_last_result['transport'] ?? '');
+$lastDigest    = (string) ($cron_last_result['digest'] ?? '');
+$lastTransportLabel = match (true) {
+    str_starts_with($lastTransport, 'polled:') => 'cron-опрос ' . substr($lastTransport, 7),
+    $lastTransport === 'daemon_running'        => 'демон работает',
+    $lastTransport === 'daemon_started'        => 'демон запущен',
+    $lastTransport === 'webhook'               => 'вебхук',
+    $lastTransport === 'busy'                  => 'занято (уже идёт опрос)',
+    $lastTransport === 'no_token'              => 'нет токена',
+    $lastTransport === 'warning'               => 'предупреждение',
+    $lastTransport !== ''                      => $lastTransport,
+    default                                    => '—',
+};
+$lastDigestLabel = match (true) {
+    str_starts_with($lastDigest, 'sent:') => 'отправлен (' . substr($lastDigest, 5) . ')',
+    $lastDigest === 'empty'                => 'событий нет',
+    $lastDigest === 'already'              => 'уже отправляли',
+    $lastDigest === 'not_due'              => 'ещё не время',
+    $lastDigest === 'off'                  => 'выключен',
+    $lastDigest === 'error'                => 'ошибка',
+    $lastDigest !== ''                     => $lastDigest,
+    default                                => '—',
+};
+$weekdays = [1 => 'Понедельник', 2 => 'Вторник', 3 => 'Среда', 4 => 'Четверг', 5 => 'Пятница', 6 => 'Суббота', 7 => 'Воскресенье'];
+$deliveryTitles = [
+    'auto'    => 'Авто (рекомендуется)',
+    'cron'    => 'Cron-опрос (для шаред-хостинга)',
+    'daemon'  => 'Фоновый процесс',
+    'webhook' => 'Вебхук',
+];
+
+$adminUrl = route('module', ['module' => $module->name(), 'action' => 'Admin']);
+
+$tzName     = date_default_timezone_get();
+$tzOffset   = (new DateTimeImmutable('now', new DateTimeZone($tzName)))->format('P');
+$serverNow  = date('d.m.Y H:i');
+
+?>
+<h2 class="wt-page-title"><?= e($title) ?></h2>
+
+<div class="mb-3 small">
+    <span class="badge <?= $cronFresh ? 'bg-success' : 'bg-danger' ?>">
+        Cron: <?= $cronMinutes === null ? 'не запускался' : ($cronMinutes . ' мин назад') ?>
+    </span>
+    <span class="badge bg-secondary ms-1">Доставка: <?= e($deliveryTitles[$delivery] ?? $delivery) ?></span>
+    <span class="badge <?= $url !== '' ? 'bg-success' : 'bg-secondary' ?> ms-1">
+        Вебхук: <?= $url !== '' ? 'установлен' : 'нет' ?>
+    </span>
+    <span class="badge <?= $freq === 'off' ? 'bg-secondary' : 'bg-primary' ?> ms-1">
+        Дайджест: <?= $freq === 'off' ? 'выключен' : e(($freq === 'weekly' ? 'еженедельно ' . ($weekdays[$digestWeekday] ?? '') . ' ' : 'ежедневно ') . $digestTime) ?>
+    </span>
+    <span class="badge <?= $poller_running ? 'bg-success' : 'bg-secondary' ?> ms-1">
+        Поллер: <?= $poller_running ? 'запущен' : 'нет' ?>
+    </span>
+</div>
+
+<div class="border rounded p-2 mb-3 small">
+    <div class="fw-bold mb-1">Что это значит?</div>
+    <ul class="list-unstyled mb-0">
+        <?php foreach (($status_summary ?? []) as $status) : ?>
+            <?php
+            $level = (string) ($status['level'] ?? 'warn');
+            $icon  = $level === 'ok' ? '✅' : ($level === 'bad' ? '❌' : '⚠️');
+            $class = $level === 'ok' ? 'text-success' : ($level === 'bad' ? 'text-danger' : 'text-warning');
+            ?>
+            <li class="mb-1">
+                <span class="<?= $class ?>"><?= $icon ?></span>
+                <?= e((string) ($status['text'] ?? '')) ?>
+            </li>
+        <?php endforeach; ?>
+    </ul>
+</div>
+
+<div class="row">
+    <div class="col-lg-8">
+        <form method="post" action="<?= e($adminUrl) ?>" autocomplete="off">
+            <?= csrf_field() ?>
+            <input type="hidden" name="settings_form" value="1">
+
+            <details class="card mb-3" open>
+                <summary class="card-header" style="cursor:pointer"><b>1. Подключение и дерево</b></summary>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="bot_token">Токен бота</label>
+                        <input class="form-control" type="password" id="bot_token" name="bot_token"
+                               value="" placeholder="<?= $tokenSet ? 'оставьте пустым, чтобы не менять' : '123456789:AA...' ?>"
+                               autocomplete="new-password">
+                        <div class="form-text">
+                            <?php if ($tokenSet) : ?>
+                                Токен сохранён (<?= e((string) $tokenLen) ?> симв.). Оставьте поле пустым — сохранённый токен не изменится.
+                            <?php else : ?>
+                                В Telegram откройте <b>@BotFather</b> → <code>/newbot</code> (или <code>/token</code>) и скопируйте токен вида <code>123456789:AA...</code>.
+                            <?php endif; ?>
+                            Токен хранится только в базе webtrees.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="allowed_chat_ids">Разрешённые chat_id</label>
+                        <input class="form-control" type="text" id="allowed_chat_ids" name="allowed_chat_ids"
+                               value="<?= e(implode(', ', $settings->allowedChatIds())) ?>"
+                               placeholder="127198952, 123456789">
+                        <div class="form-text">
+                            Через запятую. Пустой список = бот не отвечает никому.<br>
+                            <b>Как узнать свой chat_id:</b> напишите этому боту любое сообщение — если вас нет в списке,
+                            он ответит «Доступ закрыт» и покажет ваш числовой chat_id. Впишите его сюда и сохраните.
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="tree_id">Дерево</label>
+                        <select class="form-select" id="tree_id" name="tree_id">
+                            <?php foreach ($trees as $id => $name) : ?>
+                                <option value="<?= e((string) $id) ?>" <?= (int) $settings->treeId() === (int) $id ? 'selected' : '' ?>>
+                                    <?= e($name) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">Из какого дерева искать персон и строить схему. Обычно оно одно.</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="privacy_mode">Приватность</label>
+                        <select class="form-select" id="privacy_mode" name="privacy_mode">
+                            <option value="all" <?= $privacy === 'all' ? 'selected' : '' ?>>Показывать всех (как администратор)</option>
+                            <option value="respect" <?= $privacy === 'respect' ? 'selected' : '' ?>>Уважать приватность webtrees</option>
+                        </select>
+                        <div class="form-text">
+                            «Показывать всех» — бот видит базу как админ: удобно для закрытых семейных сайтов,
+                            доступ всё равно ограничен белым списком chat_id. «Уважать приватность» — скрытые
+                            для гостя живые персоны не попадают в поиск, дайджест, статистику и схемы
+                            (вместо них «Скрыто»).
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="max_pixels">Максимум пикселей по стороне</label>
+                            <input class="form-control" type="number" min="800" max="8000" step="100" id="max_pixels"
+                                   name="max_pixels" value="<?= e((string) $settings->maxPixels()) ?>">
+                            <div class="form-text">Размер картинки. 4000 хватает для телефона и печати на A4.</div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="default_depth">Глубина по умолчанию</label>
+                            <input class="form-control" type="number" min="1" max="12" id="default_depth"
+                                   name="default_depth" value="<?= e((string) $settings->defaultDepth()) ?>">
+                            <div class="form-text">Пока диалог всегда предлагает выбор: 3 / 5 / всё.</div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="proxy">Прокси для запросов к Telegram (необязательно)</label>
+                        <input class="form-control" type="password" id="proxy" name="proxy" value=""
+                               placeholder="<?= $proxySet ? 'оставьте пустым, чтобы не менять' : 'http://user:pass@host:port' ?>"
+                               autocomplete="new-password">
+                        <div class="form-text">
+                            Нужен, только если хостинг не пускает исходящие запросы к <code>api.telegram.org</code>.
+                            <?php if ($proxySet) : ?>
+                                Прокси сохранён; чтобы удалить его, поставьте галочку ниже.
+                            <?php endif; ?>
+                        </div>
+                        <?php if ($proxySet) : ?>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="proxy_clear" name="proxy_clear" value="1">
+                                <label class="form-check-label" for="proxy_clear">Убрать сохранённый прокси</label>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </details>
+
+            <details class="card mb-3"<?= $cronFresh ? '' : ' open' ?>>
+                <summary class="card-header" style="cursor:pointer">
+                    <b>2. Доставка сообщений и Cron</b>
+                    <?php if (!$cronFresh) : ?><span class="badge bg-danger ms-2">нужен Cron</span><?php endif; ?>
+                </summary>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label" for="delivery_mode">Как бот получает сообщения</label>
+                        <select class="form-select" id="delivery_mode" name="delivery_mode">
+                            <?php foreach ($deliveryTitles as $value => $label) : ?>
+                                <option value="<?= e($value) ?>" <?= $delivery === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">
+                            <b>Авто</b>: если установлен вебхук — через него; иначе если разрешён <code>exec()</code> — фоновый процесс;
+                            иначе — cron-опрос. <b>Cron-опрос</b> — универсальный вариант для шаред-хостинга (нужен только Cron-URL ниже).
+                            <b>Фоновый процесс</b> — нужен <code>exec()</code>. <b>Вебхук</b> — если Telegram достукивается до сайта.
+                        </div>
+                    </div>
+
+                    <div class="alert <?= $cronFresh ? 'alert-success' : 'alert-warning' ?> py-2 mb-3 small">
+                        <?php if ($cronLastAt > 0) : ?>
+                            <b>Cron:</b> последний запуск <?= e(date('d.m.Y H:i', $cronLastAt)) ?> (<?= e((string) $cronMinutes) ?> мин назад) ·
+                            транспорт: <?= e($lastTransportLabel) ?> · дайджест: <?= e($lastDigestLabel) ?>.
+                        <?php else : ?>
+                            <b>Cron ещё не запускался.</b> Пока не добавлена задача в планировщике хостинга, бот не сможет получать сообщения
+                            (если не установлен вебхук или не включён фоновый процесс) и не будет присылать дайджест.
+                        <?php endif; ?>
+                    </div>
+
+                    <p class="small mb-1">Добавьте в планировщик хостинга (Cron) <b>одну задачу раз в минуту</b>. Нужна <b>одна</b> из двух команд (обе вставлять не надо):</p>
+                    <div class="small mb-1"><b>Основная команда — wget:</b></div>
+                    <pre class="bg-light border rounded p-2 small mb-2"><code>wget -q -O /dev/null --user-agent=telegram-tree '<?= e($cron_url) ?>'</code></pre>
+                    <details class="mb-2 small">
+                        <summary style="cursor:pointer">Запасной вариант — curl (если на хостинге нет wget)</summary>
+                        <pre class="bg-light border rounded p-2 small mt-2 mb-2"><code>curl -sS -A telegram-tree -o /dev/null '<?= e($cron_url) ?>'</code></pre>
+                    </details>
+                    <div class="small text-muted mb-2">
+                        Адрес один на всё: забирает новые сообщения из Telegram (если не используется вебхук/демон)
+                        и раз в день запускает дайджест. Ключ в адресе секретный, никому его не показывайте.
+                        Если панель хостинга умеет «выполнять URL» — вставьте сам адрес.
+                    </div>
+
+                    <details class="mb-2 small">
+                        <summary style="cursor:pointer">Где это в панели хостинга</summary>
+                        <ul class="mb-1 ps-3 mt-1">
+                            <li><b>cPanel</b>: Cron Jobs → Add New Cron Job → Common Settings «Every Minute», в Command вставьте wget-команду.</li>
+                            <li><b>ISPmanager</b>: «Инструменты» → «Планировщик задач» → «Создать» → периодичность «каждую минуту».</li>
+                            <li><b>Plesk</b>: Tools &amp; Settings → Scheduled Tasks → Add Task → Cron every minute.</li>
+                            <li><b>Beget / Timeweb / reg.ru / NetAngels</b>: раздел «Планировщик» / «Cron» / «Задания» → добавить задание, период 1 минута, команда wget.</li>
+                            <li><b>Другая панель</b>: ищите «Cron», «Планировщик задач» или «Scheduled Tasks» и добавьте запуск раз в минуту.</li>
+                            <li>Русское слово «ежеминутно» в cron-поле пишется как <code>* * * * *</code>.</li>
+                        </ul>
+                    </details>
+
+                    <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="cron_run">Проверить Cron сейчас</button>
+                    <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="bot_commands">Обновить меню команд в Telegram</button>
+                    <div class="form-text">Меню команд в Telegram (кнопка «Меню» и подсказка при вводе «/») обновляется и при сохранении настроек.</div>
+
+                    <details class="mt-3 small">
+                        <summary style="cursor:pointer">Вебхук (продвинутый вариант)</summary>
+                        <div class="mt-2">
+                            <p class="mb-1">Адрес для Telegram: <code><?= e($webhook_url) ?></code></p>
+                            <p class="mb-1">
+                                Состояние:
+                                <?php if ($url === '') : ?>
+                                    <span class="badge bg-secondary">не установлен</span>
+                                <?php else : ?>
+                                    <span class="badge bg-success">установлен</span> <code><?= e($url) ?></code>
+                                <?php endif; ?>
+                                <?php if ($infoError !== '') : ?>
+                                    <span class="text-danger d-block">Не удалось получить состояние: <?= e($infoError) ?></span>
+                                <?php endif; ?>
+                            </p>
+                            <?php if ($url !== '') : ?>
+                                <ul class="mb-2 ps-3">
+                                    <li>ждут доставки: <b><?= e((string) $pending) ?></b></li>
+                                    <?php if ($ipAddress !== '') : ?><li>IP Telegram: <code><?= e($ipAddress) ?></code></li><?php endif; ?>
+                                    <?php if ($lastError !== '') : ?>
+                                        <li class="text-danger">последняя ошибка: <?= e($lastError) ?> (<?= e(date('d.m.Y H:i:s', $lastErrorTs)) ?>)</li>
+                                    <?php endif; ?>
+                                    <?php if ($maxConn > 0) : ?><li>max_connections: <?= e((string) $maxConn) ?></li><?php endif; ?>
+                                </ul>
+                            <?php endif; ?>
+                            <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="webhook_set">Установить / переустановить</button>
+                            <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="webhook_delete">Снять</button>
+                            <div class="alert alert-info mt-2 mb-0 py-2">
+                                Если после установки бот молчит, а тут «Connection timed out» — Telegram не может достучаться
+                                до сайта (частая история на российских хостингах). Снимите вебхук и используйте Cron-опрос.
+                            </div>
+                        </div>
+                    </details>
+
+                    <details class="mt-2 small">
+                        <summary style="cursor:pointer">Фоновый поллер (если разрешён exec)</summary>
+                        <div class="mt-2">
+                            <p class="mb-1">
+                                Состояние поллера:
+                                <?php if ($poller_running) : ?>
+                                    <span class="badge bg-success">запущен</span>
+                                <?php else : ?>
+                                    <span class="badge bg-secondary">не запущен</span>
+                                <?php endif; ?>
+                            </p>
+                            <p class="mb-1">
+                                Отдельный процесс на сайте, опрашивает Telegram через <code>getUpdates</code>. Вебхук у бота
+                                должен быть снят, иначе <code>409 Conflict</code>. Лог: <code><?= e($cron_log) ?></code>.
+                                Если хостинг запрещает <code>exec()</code> — используйте Cron-опрос (см. выше).
+                            </p>
+                            <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="poller_restart">Перезапустить поллер</button>
+                            <button class="btn btn-outline-secondary btn-sm" type="submit" name="action" value="poller_stop">Остановить поллер</button>
+                        </div>
+                    </details>
+                </div>
+            </details>
+
+            <details class="card mb-3">
+                <summary class="card-header" style="cursor:pointer"><b>3. Дайджест дней рождения и годовщин</b></summary>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label" for="digest_frequency">Рассылка</label>
+                            <select class="form-select" id="digest_frequency" name="digest_frequency">
+                                <option value="off" <?= $freq === 'off' ? 'selected' : '' ?>>Выключена</option>
+                                <option value="daily" <?= $freq === 'daily' ? 'selected' : '' ?>>Ежедневно</option>
+                                <option value="weekly" <?= $freq === 'weekly' ? 'selected' : '' ?>>Раз в неделю</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label" for="digest_time">Время (по часовому поясу сайта)</label>
+                            <input class="form-control" type="time" id="digest_time" name="digest_time" value="<?= e($digestTime) ?>">
+                            <div class="form-text">
+                                Часовой пояс: <b><?= e($tzName) ?></b> (UTC<?= e($tzOffset) ?>) · сейчас по нему: <b><?= e($serverNow) ?></b>
+                            </div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label" for="digest_weekday">День недели (для еженедельной)</label>
+                            <select class="form-select" id="digest_weekday" name="digest_weekday">
+                                <?php foreach ($weekdays as $num => $name) : ?>
+                                    <option value="<?= e((string) $num) ?>" <?= $digestWeekday === $num ? 'selected' : '' ?>><?= e($name) ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="digest_days">За сколько дней показывать</label>
+                            <select class="form-select" id="digest_days" name="digest_days">
+                                <option value="" <?= $digestDays === '' || !ctype_digit((string) $digestDays) ? 'selected' : '' ?>>
+                                    По умолчанию (день: 1, неделя: 7)
+                                </option>
+                                <?php foreach ([1, 3, 7, 30] as $daysOption) : ?>
+                                    <option value="<?= e((string) $daysOption) ?>" <?= (string) $digestDays === (string) $daysOption ? 'selected' : '' ?>>
+                                        <?= e((string) $daysOption) ?> дн.
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                            <div class="form-text">Сейчас: <?= e((string) $digestHorizon) ?> дн.</div>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <div class="form-check mt-4">
+                                <input class="form-check-input" type="checkbox" id="digest_include_death"
+                                       name="digest_include_death" value="1" <?= $includeDeaths ? 'checked' : '' ?>>
+                                <label class="form-check-label" for="digest_include_death">Показывать дни памяти (годовщины смерти)</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info py-2 small mb-2">
+                        Дайджест уходит в разрешённые chat_id по Cron-задаче из раздела 2: ежедневно — в выбранное время,
+                        еженедельно — в выбранный день и время, за указанное число дней. Если событий нет — сообщение не отправляется.
+                        Ответ бота <code>/today</code> показывает то же самое по запросу.
+                    </div>
+
+                    <button class="btn btn-outline-primary btn-sm" type="submit" name="action" value="digest_send"
+                            id="digest-send-btn" <?= $freq === 'off' ? 'disabled' : '' ?>>Отправить дайджест сейчас</button>
+                    <div class="form-text" id="digest-send-hint"<?= $freq === 'off' ? '' : ' style="display:none"' ?>>
+                        Дайджест выключен — выберите «Ежедневно» или «Раз в неделю» и сохраните настройки.
+                    </div>
+                    <div class="form-text">Кнопка присылает дайджест вне расписания и не сдвигает ежедневный/еженедельный guard. Несохранённые настройки формы перед отправкой сохраняются.</div>
+                </div>
+            </details>
+
+            <details class="card mb-3">
+                <summary class="card-header" style="cursor:pointer"><b>4. Проверка окружения</b></summary>
+                <div class="card-body">
+                    <ul class="list-group list-group-flush small">
+                        <?php foreach ($diagnostics as $item) : ?>
+                            <li class="list-group-item d-flex justify-content-between align-items-start px-0">
+                                <span><?= e($item['label']) ?></span>
+                                <span class="text-end">
+                                    <?php if ($item['ok'] === true) : ?>
+                                        <span class="badge bg-success">OK</span>
+                                    <?php elseif ($item['ok'] === false) : ?>
+                                        <span class="badge bg-danger">!</span>
+                                    <?php endif; ?>
+                                    <code class="ms-1"><?= e($item['value']) ?></code>
+                                </span>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            </details>
+
+            <button class="btn btn-primary" type="submit" name="action" value="save">Сохранить настройки</button>
+        </form>
+    </div>
+
+    <div class="col-lg-4">
+        <details class="card mb-3" open>
+            <summary class="card-header" style="cursor:pointer"><b>Настройка с нуля</b></summary>
+            <div class="card-body">
+                <ol class="mb-0 ps-3 small">
+                    <li class="mb-2">В Telegram откройте <b>@BotFather</b>, отправьте <code>/newbot</code> (или <code>/token</code>) и скопируйте токен.</li>
+                    <li class="mb-2">Вставьте токен в раздел 1 и сохраните.</li>
+                    <li class="mb-2">Напишите боту любое сообщение: он ответит «Доступ закрыт», пришлёт кнопку <b>«Скопировать ID»</b>. Вставьте id в «Разрешённые chat_id», сохраните.</li>
+                    <li class="mb-2">Выберите дерево и сохраните настройки.</li>
+                    <li class="mb-2"><b>Обязательно:</b> добавьте Cron-задачу из раздела 2 (раз в минуту). Нажмите «Проверить Cron сейчас» — должно стать зелёным.</li>
+                    <li class="mb-2">По желанию включите дайджест в разделе 3.</li>
+                    <li>Напишите боту <code>/start</code>. Должно прийти меню.</li>
+                </ol>
+            </div>
+        </details>
+
+        <details class="card" open>
+            <summary class="card-header" style="cursor:pointer"><b>Что умеет бот</b></summary>
+            <div class="card-body small">
+                <ul class="mb-0 ps-3">
+                    <li><code>/start</code> — меню;</li>
+                    <li><code>/find</code> — поиск персоны и схема дерева;</li>
+                    <li><code>/today</code> — дни рождения, свадьбы и даты (сегодня / 7 / 30 дней);</li>
+                    <li><code>/related</code> — как связаны два человека (текст + схема);</li>
+                    <li><code>/me</code> — ваша карточка в дереве (кнопка «Это я»);</li>
+                    <li><code>/stats</code> — статистика дерева (текст + картинка);</li>
+                    <li><code>/digest</code> — прислать дайджест (если он включён);</li>
+                    <li><code>/menu</code> — меню бота, <code>/cancel</code> — отменить шаг.</li>
+                </ul>
+            </div>
+        </details>
+
+        <div class="card mt-3">
+            <div class="card-body small">
+                <b>Вопросы и проблемы</b><br>
+                Сергей Назаров, Telegram: <a href="https://t.me/serjnazarov" target="_blank" rel="noopener noreferrer">@serjnazarov</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function () {
+    var freq = document.getElementById('digest_frequency');
+    var btn  = document.getElementById('digest-send-btn');
+    var hint = document.getElementById('digest-send-hint');
+
+    function syncDigestButton() {
+        if (!freq || !btn) {
+            return;
+        }
+        var off = freq.value === 'off';
+        btn.disabled = off;
+        if (hint) {
+            hint.style.display = off ? '' : 'none';
+        }
+    }
+
+    if (freq) {
+        freq.addEventListener('change', syncDigestButton);
+    }
+    syncDigestButton();
+})();
+</script>
