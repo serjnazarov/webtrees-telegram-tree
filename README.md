@@ -81,6 +81,7 @@ The admin page contains a “What does this mean?” summary with plain-language
 ## Development and support
 
 - Architecture notes: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Contributing and release process: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - User guide (Russian): [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md), [`README.ru.md`](README.ru.md)
 - Issues and questions: [GitHub Issues](https://github.com/serjnazarov/webtrees-telegram-tree/issues)
 

@@ -81,6 +81,7 @@
 ## Разработка и поддержка
 
 - Как устроено внутри: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Участие и процесс релизов: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - Руководство пользователя: [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md)
 - Вопросы и ошибки: [GitHub Issues](https://github.com/serjnazarov/webtrees-telegram-tree/issues)
 
