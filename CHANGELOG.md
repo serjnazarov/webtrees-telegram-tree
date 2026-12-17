@@ -4,6 +4,12 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.6.2 — 2026-12-17
+
+### Fixes
+
+- Chart and relationship boxes now use the bot language for life-date prefixes: Russian shows `род.`/`ум.`, English shows `b.`/`d.` (`ChartData` and `Kinship` now pass the current language to `PersonInfo::lifespan()`).
+
 ## 0.6.1 — 2026-12-17
 
 ### Fixes

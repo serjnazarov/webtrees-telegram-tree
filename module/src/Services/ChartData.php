@@ -73,7 +73,7 @@ final class ChartData
             $visible       = $this->visibility->canShowIndividual($person);
             $people[$xref] = [
                 'name'  => $visible ? PersonInfo::name($person) : Lang::translate($this->lang, 'Скрыто'),
-                'dates' => $visible ? PersonInfo::lifespan($person) : '',
+                'dates' => $visible ? PersonInfo::lifespan($person, $this->lang) : '',
             ];
 
             return 1;

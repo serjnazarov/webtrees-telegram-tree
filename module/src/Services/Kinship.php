@@ -487,7 +487,7 @@ final class Kinship
         return [
             'xref'  => $person->xref(),
             'name'  => PersonInfo::name($person),
-            'dates' => PersonInfo::lifespan($person),
+            'dates' => PersonInfo::lifespan($person, $this->lang),
         ];
     }
 
