@@ -4,18 +4,16 @@ declare(strict_types=1);
 
 namespace Nazarov\Webtrees\Module\TelegramTree\Render;
 
-use Imagick;
-use ImagickDraw;
-use Nazarov\Webtrees\Module\TelegramTree\Services\FontLocator;
 use RuntimeException;
 
 /**
- * Рисует схему в SVG и конвертирует её в PNG через Imagick (librsvg).
+ * Рисует схему напрямую через GD (см. GdCanvas), без SVG/Imagick.
  *
- * Почему свой SVG, а не HTML-графики webtrees: на хостинге нет headless-браузера,
- * а librsvg + DejaVu дают резкую кириллицу без внешних зависимостей.
+ * Почему свой рендер, а не HTML-графики webtrees: на хостинге нет headless-браузера,
+ * а GD + DejaVu дают резкую кириллицу без внешних зависимостей и без утечек
+ * нативного RSS, которые были у PHP Imagick при каждой отрисовке текста.
  *
- * Координаты считаются в логических пикселях, в SVG умножаются на масштаб
+ * Координаты считаются в логических пикселях, в растре умножаются на масштаб
  * (обычно 2x), чтобы на телефоне текст оставался резким.
  */
 final class TreeRenderer
@@ -28,7 +26,6 @@ final class TreeRenderer
     private const FONT_NAME = 15;
     private const FONT_DATE = 12;
     private const MARGIN    = 24;
-    private const FONT_PATH = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf';
     private const LINE      = '#8a99a8';
 
     /**
@@ -64,7 +61,7 @@ final class TreeRenderer
         // Нижняя граница — только чтобы совсем не размылось.
         $scale = max($scale, 0.35);
 
-        // Жёсткий предел ImageMagick на этой машине — 16384 px по стороне.
+        // Жёсткий предел холста, чтобы не пытаться создать гигантский GD-холст.
         $hardLimit = 15000;
 
         if ($totalW * $scale > $hardLimit) {
@@ -75,12 +72,7 @@ final class TreeRenderer
             $scale = $hardLimit / $totalH;
         }
 
-        $svg = $this->svg($chart, $positions, $totalW, $totalH, $scale);
-
-        $file   = SvgCanvas::rasterize($svg, '#ffffff');
-        $path   = $file['path'];
-        $width  = $file['width'];
-        $height = $file['height'];
+        [$path, $width, $height] = $this->draw($chart, $positions, $totalW, $totalH, $scale);
 
         return [
             'path'      => $path,
@@ -307,21 +299,24 @@ final class TreeRenderer
     }
 
     /**
-     * @param array{people: array<string,array{name:string,dates:string}>, edges: list<array{from:string,to:string}>} $chart
+     * @param array{people: array<string,array{name:string,dates:string}>, rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>} $chart
      * @param array<string,array{x:float,y:float}> $pos
+     *
+     * @return array{0:string,1:int,2:int}
      */
-    private function svg(array $chart, array $pos, int $totalW, int $totalH, float $scale): string
+    private function draw(array $chart, array $pos, int $totalW, int $totalH, float $scale): array
     {
-        $parts   = [];
-        $parts[] = sprintf(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">',
-            (int) ceil($totalW * $scale),
-            (int) ceil($totalH * $scale),
-            $totalW,
-            $totalH
+        $outputW = (int) ceil($totalW * $scale);
+        $outputH = (int) ceil($totalH * $scale);
+        $canvas  = new GdCanvas(
+            $outputW,
+            $outputH,
+            '#ffffff',
+            $outputW / max(1, $totalW),
+            $outputH / max(1, $totalH),
+            self::MARGIN,
+            self::MARGIN
         );
-        $parts[] = '<rect width="100%" height="100%" fill="#ffffff"/>';
-        $parts[] = sprintf('<g transform="translate(%d,%d)">', self::MARGIN, self::MARGIN);
 
         // Линии рисуем под боксами.
         $svgRowOf = [];
@@ -374,17 +369,15 @@ final class TreeRenderer
                 $pBot = $p['y'] + self::BOX_H;
                 $mid  = $pBot + ($childY - $pBot) / 2;
 
-                $parts[] = sprintf(
-                    '<polyline points="%.1f,%.1f %.1f,%.1f %.1f,%.1f %.1f,%.1f" fill="none" stroke="%s" stroke-width="1.5"/>',
-                    $px,
-                    $pBot,
-                    $px,
-                    $mid,
-                    $childX,
-                    $mid,
-                    $childX,
-                    $childY,
-                    self::LINE
+                $canvas->polyline(
+                    [
+                        [$px, $pBot],
+                        [$px, $mid],
+                        [$childX, $mid],
+                        [$childX, $childY],
+                    ],
+                    self::LINE,
+                    1.5
                 );
 
                 continue;
@@ -403,10 +396,10 @@ final class TreeRenderer
             $bBot = $b['y'] + self::BOX_H;
             $bar  = min(max($aBot, $bBot) + 15, $childY - 4);
 
-            $parts[] = sprintf('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.5"/>', $ax, $aBot, $ax, $bar, self::LINE);
-            $parts[] = sprintf('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.5"/>', $bx, $bBot, $bx, $bar, self::LINE);
-            $parts[] = sprintf('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.5"/>', $ax, $bar, $bx, $bar, self::LINE);
-            $parts[] = sprintf('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.5"/>', $childX, $bar, $childX, $childY, self::LINE);
+            $canvas->line($ax, $aBot, $ax, $bar, self::LINE, 1.5);
+            $canvas->line($bx, $bBot, $bx, $bar, self::LINE, 1.5);
+            $canvas->line($ax, $bar, $bx, $bar, self::LINE, 1.5);
+            $canvas->line($childX, $bar, $childX, $childY, self::LINE, 1.5);
         }
 
         // Потомки: привычная лесенка через середину промежутка.
@@ -433,17 +426,15 @@ final class TreeRenderer
 
             $mid = $y1 + ($y2 - $y1) / 2;
 
-            $parts[] = sprintf(
-                '<polyline points="%.1f,%.1f %.1f,%.1f %.1f,%.1f %.1f,%.1f" fill="none" stroke="%s" stroke-width="1.5"/>',
-                $x1,
-                $y1,
-                $x1,
-                $mid,
-                $x2,
-                $mid,
-                $x2,
-                $y2,
-                self::LINE
+            $canvas->polyline(
+                [
+                    [$x1, $y1],
+                    [$x1, $mid],
+                    [$x2, $mid],
+                    [$x2, $y2],
+                ],
+                self::LINE,
+                1.5
             );
         }
 
@@ -457,105 +448,40 @@ final class TreeRenderer
             $x = $point['x'];
             $y = $point['y'];
 
-            $parts[] = sprintf(
-                '<rect x="%.1f" y="%.1f" width="%d" height="%d" rx="6" fill="#f4f7fb" stroke="#3c4f63" stroke-width="1.6"/>',
-                $x,
-                $y,
-                self::BOX_W,
-                self::BOX_H
-            );
+            $canvas->roundedRect($x, $y, self::BOX_W, self::BOX_H, 6, '#f4f7fb', '#3c4f63', 1.6);
 
-            $lines  = $this->wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, 3);
-            $lineH  = self::FONT_NAME + 4;
-            $startY = $y + 14;
+            $maxNameLines = $person['dates'] !== '' ? 2 : 3;
+            $lines  = GdCanvas::wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, $maxNameLines, true);
+            $lineH  = self::FONT_NAME + 2;
+            $startY = $y + 21;
             $index  = 0;
 
             foreach ($lines as $line) {
-                $parts[] = sprintf(
-                    '<text x="%.1f" y="%.1f" font-family="DejaVu Sans, sans-serif" font-size="%d" text-anchor="middle" fill="#12212e">%s</text>',
+                $canvas->text(
+                    $line,
                     $x + self::BOX_W / 2,
                     $startY + $index * $lineH,
                     self::FONT_NAME,
-                    $this->escape($line)
+                    '#12212e',
+                    'middle'
                 );
                 $index++;
             }
 
             if ($person['dates'] !== '') {
-                $parts[] = sprintf(
-                    '<text x="%.1f" y="%.1f" font-family="DejaVu Sans, sans-serif" font-size="%d" text-anchor="middle" fill="#5a6b7a">%s</text>',
+                $canvas->text(
+                    $person['dates'],
                     $x + self::BOX_W / 2,
                     $startY + $index * $lineH,
                     self::FONT_DATE,
-                    $this->escape($person['dates'])
+                    '#5a6b7a',
+                    'middle'
                 );
             }
         }
 
-        $parts[] = '</g>';
-        $parts[] = '</svg>';
+        $path = $canvas->save();
 
-        return implode("\n", $parts);
-    }
-
-    /**
-     * Перенос по словам с настоящими метриками шрифта.
-     *
-     * @return list<string>
-     */
-    private function wrap(string $text, int $maxWidth, int $fontSize, int $maxLines): array
-    {
-        $fontPath = FontLocator::path();
-
-        if ($fontPath === '') {
-            return [mb_substr($text, 0, max(1, (int) ($maxWidth / max(1, $fontSize / 2))))];
-        }
-
-        $draw = new ImagickDraw();
-        $draw->setFont($fontPath);
-        $draw->setFontSize($fontSize);
-
-        $metrics = new Imagick();
-        $words   = preg_split('/\s+/u', $text) ?: [];
-        $lines   = [];
-        $current = '';
-
-        foreach ($words as $word) {
-            $candidate = $current === '' ? $word : $current . ' ' . $word;
-            $width     = (float) $metrics->queryFontMetrics($draw, $candidate)['textWidth'];
-
-            if ($width <= $maxWidth || $current === '') {
-                $current = $candidate;
-                continue;
-            }
-
-            $lines[] = $current;
-            $current = $word;
-
-            if (count($lines) === $maxLines) {
-                break;
-            }
-        }
-
-        if ($current !== '' && count($lines) < $maxLines) {
-            $lines[] = $current;
-        }
-
-        if (count($lines) >= $maxLines && implode(' ', $lines) !== $text) {
-            $last = $lines[$maxLines - 1];
-
-            while ($last !== '' && (float) $metrics->queryFontMetrics($draw, $last . '…')['textWidth'] > $maxWidth) {
-                $last = mb_substr($last, 0, mb_strlen($last) - 1);
-            }
-
-            $lines[$maxLines - 1] = $last . '…';
-        }
-
-        return $lines === [] ? [''] : array_slice($lines, 0, $maxLines);
-    }
-
-    private function escape(string $value): string
-    {
-        return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
+        return [$path, $canvas->width(), $canvas->height()];
     }
 }

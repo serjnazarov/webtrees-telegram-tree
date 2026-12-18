@@ -4,6 +4,12 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Rendering is now done entirely with GD + FreeType (`GdCanvas`), without SVG or Imagick. Charts and `/stats` keep the same PNG dimensions, layout and DejaVu fonts, while `ImagickDraw` no longer runs in the long-lived poller — removing the native RSS leak (~25–45 MB per image render) and the dependency on ImageMagick's SVG `<text>` support.
+- Requirements and admin diagnostics now check PHP GD with FreeType instead of Imagick/librsvg; bold labels use `DejaVuSans-Bold.ttf` when available.
+- Chart boxes use slightly more top padding, long statistic values fit their tiles, and wrapped list entries end with an ellipsis.
+
 ## 0.6.2 — 2026-12-17
 
 ### Fixes

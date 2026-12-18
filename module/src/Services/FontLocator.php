@@ -55,9 +55,4 @@ final class FontLocator
     {
         return $path !== '' && realpath($path) === realpath(self::bundledPath());
     }
-
-    public static function svgFamily(): string
-    {
-        return 'DejaVu Sans, sans-serif';
-    }
 }

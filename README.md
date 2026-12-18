@@ -14,7 +14,7 @@ A webtrees 2.x custom module that turns a Telegram bot into a family-tree assist
 ## Requirements
 
 - webtrees 2.2 (tested with 2.2.6; 2.1 support is planned to be verified before 1.0);
-- PHP 8.1+ with `mbstring`, `xml` and Imagick with librsvg support (for SVG → PNG);
+- PHP 8.1+ with `mbstring`, `xml` and GD with FreeType support (for PNG charts and `/stats`);
 - a Telegram bot token from [@BotFather](https://t.me/BotFather);
 - no Composer dependencies — the module folder is self-contained.
 

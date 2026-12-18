@@ -9,8 +9,8 @@
 картинка дерева (предки / потомки / песочные часы), `/today`, дайджест, `/related`,
 `/me`, `/stats`.
 
-Внешних зависимостей (Composer) нет. Картинки рисуются своим SVG и растеризуются
-Imagick (librsvg) в PNG.
+Внешних зависимостей (Composer) нет. Картинки рисуются напрямую через GD + FreeType
+(без SVG и Imagick).
 
 ## 2. Точки входа
 
@@ -62,8 +62,9 @@ Imagick (librsvg) в PNG.
   в `auto` — по `from.language_code` Telegram, запоминается в `lang_<chat_id>` для
   дайджеста.
 - `Render\TreeRenderer`, `Render\RelationRenderer`, `Render\StatsRenderer`,
-  `Render\SvgCanvas` — SVG → PNG через Imagick; `Services\FontLocator` ищет
-  `DejaVuSans.ttf` в системных путях, затем в `module/fonts/DejaVuSans.ttf`.
+  `Render\GdCanvas` — рисование фигур и текста напрямую через GD + FreeType;
+  `Services\FontLocator` ищет `DejaVuSans.ttf` в системных путях, затем в
+  `module/fonts/DejaVuSans.ttf`.
 - `Services\Events`, `StatsRenderer`, `Kinship`, `PersonInfo`, `FamilyInfo`, `ChartData`
   принимают язык (RU/EN).
 
@@ -116,20 +117,21 @@ Imagick (librsvg) в PNG.
 - `ChartData` собирает граф; `TreeRenderer` рисует предков «парой над ребёнком»
   с укладкой по контурам, потомков лесенкой, песочные часы — две половины.
   Бокс 210×64 логических px; масштаб `min(2.0, maxPixels / max(w,h))`, нижняя
-  граница 0.35, жёсткий потолок 15000 px (лимит ImageMagick на хостинге 16384).
+  граница 0.35, жёсткий потолок 15000 px по стороне холста.
 - `RelationRenderer` — схема родства: общий предок сверху, две ветви до A и B
   (включая промежуточных предков), бокс 230×78, ФИО до 3 строк.
 - `StatsRenderer` — инфографика 1400×900, 9 плиток.
-- Шрифт DejaVu Sans; путь — только через `FontLocator`; в SVG
-  `font-family="DejaVu Sans, sans-serif"`. PNG отдаётся документом (не `sendPhoto`),
-  чтобы Telegram не сжимал.
+- Шрифт DejaVu Sans; путь — только через `FontLocator`. Фигуры и текст рисуются
+  через `GdCanvas` (`imagecreatetruecolor` + `imagettftext`), жирный кегль
+  берёт `DejaVuSans-Bold.ttf`, если он есть, иначе обычный шрифт. PNG отдаётся
+  документом (не `sendPhoto`), чтобы Telegram не сжимал.
 
 ## 8. Админка
 
 - Один `<form>` с `hidden settings_form=1`; любая кнопка-действие сначала сохраняет
   форму (`saveAdminSettings`) — несохранённые правки не теряются.
 - Бейджи Cron/доставка/вебхук/дайджест/поллер, блок «Что это значит?»,
-  диагностика окружения (PHP, Imagick, SVG, шрифт, exec, память, лимит времени,
+  диагностика окружения (PHP, GD, FreeType, шрифт, exec, память, лимит времени,
   временная папка), уведомление о новой версии.
 - `digest_send` при `digest_frequency=off` не отправляет и подсказывает включить;
   кнопка отключается JS и дублируется серверной проверкой.
@@ -156,7 +158,7 @@ Imagick (librsvg) в PNG.
 - `ChartData::collectAncestors()` использует первую `childFamilies()`
   (приёмные семьи не обходятся); при схлопывании родословной возможно
   наложение линий.
-- Лимиты Imagick/обработка `429 retry_after` от Telegram пока не реализованы
-  отдельно; картинка ограничена 400 персонами и 15000 px.
+- Обработка `429 retry_after` от Telegram пока не реализована отдельно;
+  картинка ограничена 400 персонами и 15000 px.
 - `default_depth` сохраняется, но диалог всегда предлагает 3 / 5 / всё.
 - Состояние диалога не имеет TTL (хранится в настройках модуля до перезаписи).

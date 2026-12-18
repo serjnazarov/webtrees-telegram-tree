@@ -14,7 +14,7 @@
 ## Требования
 
 - webtrees 2.2 (проверено на 2.2.6; поддержку 2.1 планируется проверить до 1.0);
-- PHP 8.1+ с `mbstring`, `xml` и Imagick с поддержкой librsvg (SVG → PNG);
+- PHP 8.1+ с `mbstring`, `xml` и GD с поддержкой FreeType (для PNG-схем и `/stats`);
 - токен Telegram-бота от [@BotFather](https://t.me/BotFather);
 - Composer и внешние пакеты не нужны — папка модуля самодостаточна.
 

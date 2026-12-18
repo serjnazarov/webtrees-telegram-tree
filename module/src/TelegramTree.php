@@ -565,16 +565,13 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
      */
     private function diagnostics(): array
     {
-        $fontPath = FontLocator::path();
-        $imagick  = class_exists(\Imagick::class);
-        $svg      = false;
+        $fontPath  = FontLocator::path();
+        $gd        = extension_loaded('gd') && function_exists('imagecreatetruecolor') && function_exists('imagettftext');
+        $freeType  = false;
 
-        if ($imagick) {
-            try {
-                $svg = \Imagick::queryFormats('SVG') !== [];
-            } catch (\Throwable) {
-                $svg = false;
-            }
+        if ($gd && function_exists('gd_info')) {
+            $info     = gd_info();
+            $freeType = (bool) ($info['FreeType Support'] ?? false);
         }
 
         $disabled = array_map('trim', explode(',', (string) ini_get('disable_functions')));
@@ -586,14 +583,14 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
                 'ok'    => version_compare(PHP_VERSION, '8.1.0', '>='),
             ],
             [
-                'label' => 'Imagick',
-                'value' => $imagick ? I18N::translate('installed') : I18N::translate('missing'),
-                'ok'    => $imagick,
+                'label' => 'GD',
+                'value' => $gd ? I18N::translate('installed') : I18N::translate('missing'),
+                'ok'    => $gd,
             ],
             [
-                'label' => 'SVG (librsvg)',
-                'value' => $svg ? I18N::translate('supported') : I18N::translate('not supported'),
-                'ok'    => $svg,
+                'label' => 'FreeType',
+                'value' => $freeType ? I18N::translate('supported') : I18N::translate('not supported'),
+                'ok'    => $freeType,
             ],
             [
                 'label' => I18N::translate('Font DejaVu Sans'),
@@ -691,7 +688,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
         ));
 
         if ($badDiagnostics === []) {
-            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Картинки: всё готово (PHP {php}, Imagick, SVG, шрифт DejaVu).', ['php' => PHP_VERSION])];
+            $statuses[] = ['level' => 'ok', 'text' => $this->lt('Картинки: всё готово (PHP {php}, GD, FreeType, шрифт DejaVu).', ['php' => PHP_VERSION])];
         } else {
             $labels = array_map(static fn (array $d): string => (string) $d['label'], $badDiagnostics);
             $statuses[] = ['level' => 'bad', 'text' => $this->lt('Картинки: не хватает — {labels}. Подробности в разделе 4.', ['labels' => implode(', ', $labels)])];

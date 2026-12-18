@@ -8,6 +8,7 @@ use Nazarov\Webtrees\Module\TelegramTree\Services\Lang;
 
 /**
  * PNG-инфографика для /stats: 9 плиток с ключевыми числами дерева.
+ * Рисуется напрямую через GD (см. GdCanvas), без SVG/Imagick.
  */
 final class StatsRenderer
 {
@@ -25,26 +26,16 @@ final class StatsRenderer
     public function render(array $stats, int $maxPixels = 2400, string $lang = Lang::EN): array
     {
         $lang = Lang::normalize($lang);
-        $parts   = [];
-        $parts[] = sprintf(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">',
-            self::W,
-            self::H,
-            self::W,
-            self::H
-        );
-        $parts[] = sprintf('<rect x="-2" y="-2" width="%d" height="%d" fill="#eef2f7"/>', self::W + 4, self::H + 4);
+        $canvas = new GdCanvas(self::W, self::H, '#eef2f7');
 
         $title = Lang::translate($lang, 'Дерево «{title}» в цифрах', ['title' => (string) ($stats['tree_title'] ?? '')]);
-        $parts[] = sprintf(
-            '<text x="%d" y="62" font-family="DejaVu Sans, sans-serif" font-size="40" font-weight="bold" fill="#12212e">%s</text>',
+        $canvas->text($title, self::MARGIN, 62, 40, '#12212e', 'start', true);
+        $canvas->text(
+            Lang::translate($lang, 'Статистика webtrees · срез на {date}', ['date' => date('d.m.Y')]),
             self::MARGIN,
-            SvgCanvas::esc($title)
-        );
-        $parts[] = sprintf(
-            '<text x="%d" y="95" font-family="DejaVu Sans, sans-serif" font-size="20" fill="#5a6b7a">%s</text>',
-            self::MARGIN,
-            SvgCanvas::esc(Lang::translate($lang, 'Статистика webtrees · срез на {date}', ['date' => date('d.m.Y')]))
+            95,
+            20,
+            '#5a6b7a'
         );
 
         $tileW = (int) floor((self::W - self::MARGIN * 2 - self::GAP * 2) / 3);
@@ -129,18 +120,16 @@ final class StatsRenderer
             $row = intdiv($index, 3);
             $x   = self::MARGIN + $col * ($tileW + self::GAP);
             $y   = self::MARGIN + self::HEADER_H + $row * ($tileH + self::GAP);
-            $parts[] = $this->tile($x, $y, $tileW, $tileH, $tile);
+            $this->tile($canvas, $x, $y, $tileW, $tileH, $tile);
             $index++;
         }
 
-        $parts[] = '</svg>';
-
-        $file = SvgCanvas::rasterize(implode("\n", $parts));
+        $path = $canvas->save();
 
         return [
-            'path'   => $file['path'],
-            'width'  => $file['width'],
-            'height' => $file['height'],
+            'path'   => $path,
+            'width'  => $canvas->width(),
+            'height' => $canvas->height(),
         ];
     }
 
@@ -185,41 +174,25 @@ final class StatsRenderer
     /**
      * @param array{title:string,value?:string,sub?:string,lines?:list<string>} $tile
      */
-    private function tile(int $x, int $y, int $w, int $h, array $tile): string
+    private function tile(GdCanvas $canvas, int $x, int $y, int $w, int $h, array $tile): void
     {
-        $parts   = [];
-        $parts[] = sprintf(
-            '<rect x="%d" y="%d" width="%d" height="%d" rx="12" fill="#ffffff" stroke="#d7e0ea" stroke-width="1.5"/>',
-            $x,
-            $y,
-            $w,
-            $h
-        );
-        $parts[] = sprintf(
-            '<text x="%d" y="%d" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#5a6b7a">%s</text>',
-            $x + 22,
-            $y + 34,
-            SvgCanvas::esc($tile['title'])
-        );
+        $canvas->roundedRect($x, $y, $w, $h, 12, '#ffffff', '#d7e0ea', 1.5);
+        $canvas->text($tile['title'], $x + 22, $y + 34, 18, '#5a6b7a');
 
         if (isset($tile['value'])) {
-            $parts[] = sprintf(
-                '<text x="%d" y="%d" font-family="DejaVu Sans, sans-serif" font-size="52" font-weight="bold" fill="#12212e">%s</text>',
-                $x + 22,
-                $y + 104,
-                SvgCanvas::esc($tile['value'])
-            );
+            $canvas->textFitted($tile['value'], $x + 22, $y + 104, 52, '#12212e', $w - 44, 'start', true, 0.8);
         }
 
         if (isset($tile['sub']) && $tile['sub'] !== '') {
-            $subLines = SvgCanvas::wrap((string) $tile['sub'], $w - 44, 18, 2);
+            $subLines = GdCanvas::wrap((string) $tile['sub'], $w - 44, 18, 2);
 
             foreach ($subLines as $i => $line) {
-                $parts[] = sprintf(
-                    '<text x="%d" y="%d" font-family="DejaVu Sans, sans-serif" font-size="18" fill="#5a6b7a">%s</text>',
+                $canvas->text(
+                    $line,
                     $x + 22,
                     $y + $h - 26 - (count($subLines) - 1 - $i) * 22,
-                    SvgCanvas::esc($line)
+                    18,
+                    '#5a6b7a'
                 );
             }
         }
@@ -228,17 +201,10 @@ final class StatsRenderer
             $lineY = $y + 66;
 
             foreach ($tile['lines'] as $line) {
-                $wrapped = SvgCanvas::wrap((string) $line, $w - 44, 19, 1);
-                $parts[] = sprintf(
-                    '<text x="%d" y="%d" font-family="DejaVu Sans, sans-serif" font-size="19" fill="#12212e">%s</text>',
-                    $x + 22,
-                    $lineY,
-                    SvgCanvas::esc($wrapped[0] ?? '')
-                );
+                $wrapped = GdCanvas::wrap((string) $line, $w - 44, 19, 1, true);
+                $canvas->text($wrapped[0] ?? '', $x + 22, $lineY, 19, '#12212e');
                 $lineY += 28;
             }
         }
-
-        return implode("\n", $parts);
     }
 }

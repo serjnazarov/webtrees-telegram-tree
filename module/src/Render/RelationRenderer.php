@@ -8,6 +8,7 @@ use RuntimeException;
 
 /**
  * Схема цепочки родства: общий предок сверху, две ветви вниз к A и B.
+ * Рисуется напрямую через GD (см. GdCanvas), без SVG/Imagick.
  */
 final class RelationRenderer
 {
@@ -49,58 +50,58 @@ final class RelationRenderer
         $leftX   = self::MARGIN;
         $rightX  = self::MARGIN + self::BOX_W + self::GAP_X * 2;
 
-        $parts   = [];
-        $parts[] = sprintf(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d" viewBox="0 0 %d %d">',
-            (int) round($totalW * $scale),
-            (int) round($totalH * $scale),
-            $totalW,
-            $totalH
+        $outputW = (int) round($totalW * $scale);
+        $outputH = (int) round($totalH * $scale);
+        $canvas  = new GdCanvas(
+            $outputW,
+            $outputH,
+            '#f4f7fb',
+            $outputW / $totalW,
+            $outputH / $totalH,
         );
-        $parts[] = sprintf('<rect x="-2" y="-2" width="%d" height="%d" fill="#f4f7fb"/>', $totalW + 4, $totalH + 4);
 
-        $commonY = self::MARGIN;
+        $commonY   = self::MARGIN;
         $lineColor = '#8a99a8';
 
         // Линии от общего предка к ветвям.
         if ($twoCols) {
             $midY = $commonY + self::BOX_H + self::GAP_Y / 2;
-            $parts[] = sprintf(
-                '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6"/>',
+            $canvas->line(
                 $centerX + self::BOX_W / 2,
                 $commonY + self::BOX_H,
                 $centerX + self::BOX_W / 2,
                 $midY,
-                $lineColor
+                $lineColor,
+                1.6
             );
-            $parts[] = sprintf(
-                '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6"/>',
+            $canvas->line(
                 $leftX + self::BOX_W / 2,
                 $midY,
                 $rightX + self::BOX_W / 2,
                 $midY,
-                $lineColor
+                $lineColor,
+                1.6
             );
 
             foreach ([$leftX, $rightX] as $colX) {
-                $parts[] = sprintf(
-                    '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6"/>',
+                $canvas->line(
                     $colX + self::BOX_W / 2,
                     $midY,
                     $colX + self::BOX_W / 2,
                     self::MARGIN + self::BOX_H + self::GAP_Y,
-                    $lineColor
+                    $lineColor,
+                    1.6
                 );
             }
         } else {
             $colX = $centerX;
-            $parts[] = sprintf(
-                '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6"/>',
+            $canvas->line(
                 $colX + self::BOX_W / 2,
                 $commonY + self::BOX_H,
                 $colX + self::BOX_W / 2,
                 self::MARGIN + self::BOX_H + self::GAP_Y,
-                $lineColor
+                $lineColor,
+                1.6
             );
         }
 
@@ -117,19 +118,19 @@ final class RelationRenderer
             for ($i = 0; $i < count($path) - 1; $i++) {
                 $y1 = self::MARGIN + self::BOX_H + self::GAP_Y + $i * (self::BOX_H + self::GAP_Y) + self::BOX_H;
                 $y2 = $y1 + self::GAP_Y;
-                $parts[] = sprintf(
-                    '<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="%s" stroke-width="1.6"/>',
+                $canvas->line(
                     $colX + self::BOX_W / 2,
                     $y1,
                     $colX + self::BOX_W / 2,
                     $y2,
-                    $lineColor
+                    $lineColor,
+                    1.6
                 );
             }
         }
 
         // Общий предок.
-        $parts[] = $this->box($centerX, $commonY, $common, '#fff7e6', '#c8912a');
+        $this->box($canvas, $centerX, $commonY, $common, '#fff7e6', '#c8912a');
 
         // Ветви.
         foreach ($branches as $branch) {
@@ -138,50 +139,40 @@ final class RelationRenderer
 
             foreach ($path as $i => $person) {
                 $y = self::MARGIN + self::BOX_H + self::GAP_Y + $i * (self::BOX_H + self::GAP_Y);
-                $parts[] = $this->box($x, $y, $person, '#eaf3ff', '#2f6fb3');
+                $this->box($canvas, $x, $y, $person, '#eaf3ff', '#2f6fb3');
             }
         }
 
-        $parts[] = '</svg>';
-
-        $file = SvgCanvas::rasterize(implode("\n", $parts));
+        $path = $canvas->save();
 
         return [
-            'path'   => $file['path'],
-            'width'  => $file['width'],
-            'height' => $file['height'],
+            'path'   => $path,
+            'width'  => $canvas->width(),
+            'height' => $canvas->height(),
         ];
     }
 
     /**
      * @param array<string,mixed> $person
      */
-    private function box(float $x, float $y, array $person, string $fill, string $stroke): string
+    private function box(GdCanvas $canvas, float $x, float $y, array $person, string $fill, string $stroke): void
     {
-        $parts   = [];
-        $parts[] = sprintf(
-            '<rect x="%.1f" y="%.1f" width="%d" height="%d" rx="7" fill="%s" stroke="%s" stroke-width="1.7"/>',
-            $x,
-            $y,
-            self::BOX_W,
-            self::BOX_H,
-            $fill,
-            $stroke
-        );
+        $canvas->roundedRect($x, $y, self::BOX_W, self::BOX_H, 7, $fill, $stroke, 1.7);
 
-        $name = (string) ($person['name'] ?? '');
-        $lines = SvgCanvas::wrap($name, self::BOX_W - 20, self::FONT_NAME, 3);
-        $lineH = self::FONT_NAME + 3;
-        $startY = $y + 16;
-        $index = 0;
+        $name  = (string) ($person['name'] ?? '');
+        $lines = GdCanvas::wrap($name, self::BOX_W - 20, self::FONT_NAME, 3);
+        $lineH = self::FONT_NAME + 2;
+        $startY = $y + 20;
+        $index  = 0;
 
         foreach ($lines as $line) {
-            $parts[] = sprintf(
-                '<text x="%.1f" y="%.1f" font-family="DejaVu Sans, sans-serif" font-size="%d" text-anchor="middle" fill="#12212e">%s</text>',
+            $canvas->text(
+                $line,
                 $x + self::BOX_W / 2,
                 $startY + $index * $lineH,
                 self::FONT_NAME,
-                SvgCanvas::esc($line)
+                '#12212e',
+                'middle'
             );
             $index++;
         }
@@ -189,15 +180,14 @@ final class RelationRenderer
         $dates = (string) ($person['dates'] ?? '');
 
         if ($dates !== '') {
-            $parts[] = sprintf(
-                '<text x="%.1f" y="%.1f" font-family="DejaVu Sans, sans-serif" font-size="%d" text-anchor="middle" fill="#5a6b7a">%s</text>',
+            $canvas->text(
+                $dates,
                 $x + self::BOX_W / 2,
                 $startY + $index * $lineH,
                 self::FONT_DATE,
-                SvgCanvas::esc($dates)
+                '#5a6b7a',
+                'middle'
             );
         }
-
-        return implode("\n", $parts);
     }
 }

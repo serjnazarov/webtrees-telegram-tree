@@ -144,7 +144,7 @@ return [
     'Как бот получает сообщения' => 'How the bot receives messages',
     'Как связаны два человека' => 'How two people are related',
     'Как узнать свой chat_id:' => 'How to find your chat_id:',
-    'Картинки: всё готово (PHP {php}, Imagick, SVG, шрифт DejaVu).' => 'Images: everything is ready (PHP {php}, Imagick, SVG, DejaVu font).',
+    'Картинки: всё готово (PHP {php}, GD, FreeType, шрифт DejaVu).' => 'Images: everything is ready (PHP {php}, GD, FreeType, DejaVu font).',
     'Картинки: не хватает — {labels}. Подробности в разделе 4.' => 'Images: missing — {labels}. Details in section 4.',
     'Кнопка присылает дайджест вне расписания и не сдвигает ежедневный/еженедельный guard. Несохранённые настройки формы перед отправкой сохраняются.' => 'This button sends the digest outside the schedule and does not move the daily/weekly guard. Unsaved form settings are saved before sending.',
     'Кровного родства нет. {name_a} — супруг(а) {spouse}, который приходится вам ({name_b}) как {term}.' => 'No blood relation. {name_a} is the spouse of {spouse}, who is your relation to {name_b}: {term}.',
