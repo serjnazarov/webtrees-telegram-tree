@@ -9,7 +9,7 @@ A webtrees 2.x custom module that turns a Telegram bot into a family-tree assist
 - tree statistics (`/stats`) as text and a PNG infographic;
 - works on ordinary shared hosting: one Cron URL handles incoming updates and the digest, no SSH or `exec()` required.
 
-> Status: **0.6.2 — public beta**. The module is being prepared for a 1.0.0 release; see `CHANGELOG.md`.
+> Status: **0.7.0 — public beta**. The module is being prepared for a 1.0.0 release; see `CHANGELOG.md`.
 
 ## Requirements
 

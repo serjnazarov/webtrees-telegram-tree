@@ -4,6 +4,8 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.7.0 — 2026-12-18
+
 ### Changed
 
 - Rendering is now done entirely with GD + FreeType (`GdCanvas`), without SVG or Imagick. Charts and `/stats` keep the same PNG dimensions, layout and DejaVu fonts, while `ImagickDraw` no longer runs in the long-lived poller — removing the native RSS leak (~25–45 MB per image render) and the dependency on ImageMagick's SVG `<text>` support.
