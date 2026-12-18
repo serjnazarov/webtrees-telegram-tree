@@ -20,6 +20,12 @@ use RuntimeException;
  */
 final class GdCanvas
 {
+    /**
+     * GD/FreeType трактует размер шрифта как пункты (96 dpi): 15 даёт ~20 px.
+     * Логические размеры в рендерах заданы в пикселях, поэтому переводим 72/96.
+     */
+    private const PT_TO_PX = 0.75;
+
     private \GdImage $image;
 
     private bool $destroyed = false;
@@ -185,7 +191,7 @@ final class GdCanvas
         }
 
         $font   = $bold ? $this->boldFont : $this->font;
-        $sizePx = max(1, (int) round($fontSize * $this->scaleY));
+        $sizePx = max(1, (int) round($fontSize * $this->scaleY * self::PT_TO_PX));
         $xPx    = $this->px($x);
         $yPx    = $this->py($y);
 
@@ -226,7 +232,7 @@ final class GdCanvas
         $min  = $fontSize * $minRatio;
 
         while ($size > $min) {
-            $width = self::measurePx($text, max(1, (int) round($size * $this->scaleY)), $font) / max(0.0001, $this->scaleY);
+            $width = self::measurePx($text, max(1, (int) round($size * $this->scaleY * self::PT_TO_PX)), $font) / max(0.0001, $this->scaleY);
 
             if ($width <= $maxWidth) {
                 break;
@@ -235,7 +241,7 @@ final class GdCanvas
             $size -= 1.0;
         }
 
-        $sizePx = max(1, (int) round($size * $this->scaleY));
+        $sizePx = max(1, (int) round($size * $this->scaleY * self::PT_TO_PX));
         $width  = self::measurePx($text, $sizePx, $font) / max(0.0001, $this->scaleY);
 
         if ($width > $maxWidth) {
@@ -278,7 +284,7 @@ final class GdCanvas
             return [mb_substr($text, 0, max(1, (int) ($maxWidth / max(1, $fontSize / 2))))];
         }
 
-        $sizePx = max(1, (int) round($fontSize));
+        $sizePx = max(1, (int) round($fontSize * self::PT_TO_PX));
         $words  = preg_split('/\s+/u', trim($text)) ?: [];
         $lines  = [];
         $current = '';

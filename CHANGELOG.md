@@ -4,6 +4,12 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.7.2 — 2026-12-18
+
+### Fixed
+
+- GD font sizes are converted from points to pixels (× 0.75), so text matches the 0.6.x sizes again; this removes the remaining long-name truncation in tree boxes and keeps `/stats` list entries fully visible without ellipsis.
+
 ## 0.7.1 — 2026-12-18
 
 ### Fixed
