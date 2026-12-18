@@ -201,8 +201,7 @@ final class StatsRenderer
             $lineY = $y + 66;
 
             foreach ($tile['lines'] as $line) {
-                $wrapped = GdCanvas::wrap((string) $line, $w - 44, 19, 1, true);
-                $canvas->text($wrapped[0] ?? '', $x + 22, $lineY, 19, '#12212e');
+                $canvas->textFitted((string) $line, $x + 22, $lineY, 19, '#12212e', $w - 44, 'start', false, 0.75);
                 $lineY += 28;
             }
         }

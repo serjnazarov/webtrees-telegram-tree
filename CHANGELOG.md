@@ -4,6 +4,13 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.7.1 — 2026-12-18
+
+### Fixed
+
+- Tree boxes are slightly taller (210×78) and allow up to three name lines plus dates, so long names with dates are no longer truncated with an ellipsis.
+- Long entries in the `/stats` lists shrink to fit the tile instead of being cut off.
+
 ## 0.7.0 — 2026-12-18
 
 ### Changed

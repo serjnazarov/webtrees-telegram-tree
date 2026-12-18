@@ -19,7 +19,7 @@ use RuntimeException;
 final class TreeRenderer
 {
     private const BOX_W     = 210;
-    private const BOX_H     = 64;
+    private const BOX_H     = 78;
     private const GAP_X     = 14;
     private const GAP_Y     = 34;
     private const PAD       = 10;
@@ -450,10 +450,9 @@ final class TreeRenderer
 
             $canvas->roundedRect($x, $y, self::BOX_W, self::BOX_H, 6, '#f4f7fb', '#3c4f63', 1.6);
 
-            $maxNameLines = $person['dates'] !== '' ? 2 : 3;
-            $lines  = GdCanvas::wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, $maxNameLines, true);
+            $lines  = GdCanvas::wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, 3, true);
             $lineH  = self::FONT_NAME + 2;
-            $startY = $y + 21;
+            $startY = $y + 20;
             $index  = 0;
 
             foreach ($lines as $line) {
