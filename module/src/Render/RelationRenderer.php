@@ -25,7 +25,7 @@ final class RelationRenderer
      *
      * @return array{path:string,width:int,height:int}
      */
-    public function render(array $result, int $maxPixels = 2400): array
+    public function render(array $result, int $maxPixels = 2400, string $watermark = ''): array
     {
         if (!isset($result['common']) || !is_array($result['common'])) {
             throw new RuntimeException('Нет данных для схемы родства.');
@@ -141,6 +141,10 @@ final class RelationRenderer
                 $y = self::MARGIN + self::BOX_H + self::GAP_Y + $i * (self::BOX_H + self::GAP_Y);
                 $this->box($canvas, $x, $y, $person, '#eaf3ff', '#2f6fb3');
             }
+        }
+
+        if ($watermark !== '') {
+            $canvas->watermark($watermark);
         }
 
         $path = $canvas->save();

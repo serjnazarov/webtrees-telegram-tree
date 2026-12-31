@@ -37,7 +37,7 @@ final class ChartData
     }
 
     /**
-     * @return array{people: array<string,array{name:string,dates:string}>, rows: array<int,list<string>>, edges: list<array{from:string,to:string}>, truncated: bool}
+     * @return array{people: array<string,array{name:string,dates:string}>, rows: array<int,list<string>>, edges: list<array{from:string,to:string}>, truncated: bool, spouses: array<string,string>}
      */
     public function build(Tree $tree, string $xref, string $type, int $depth): array
     {
@@ -45,7 +45,7 @@ final class ChartData
         $root    = $factory->make($xref, $tree);
 
         if (!$root instanceof Individual || !$this->visibility->canShowIndividual($root)) {
-            return ['people' => [], 'rows' => [], 'edges' => [], 'truncated' => false];
+            return ['people' => [], 'rows' => [], 'edges' => [], 'truncated' => false, 'spouses' => []];
         }
 
         $people = [];
@@ -86,9 +86,13 @@ final class ChartData
             $this->collectAncestors($root, $depth, $add, $edges, $rows, $trunc);
         }
 
-        if ($type === 'descendants' || $type === 'hourglass') {
+        if ($type === 'descendants' || $type === 'descendants_spouses' || $type === 'hourglass') {
             $this->collectDescendants($root, $depth, $add, $edges, $rows, $trunc);
         }
+
+        $spouses = $type === 'descendants_spouses'
+            ? $this->attachSpouses($tree, $factory, $seen, $add, $trunc)
+            : [];
 
         ksort($rows);
 
@@ -97,7 +101,109 @@ final class ChartData
             'rows'      => $rows,
             'edges'     => $edges,
             'truncated' => $trunc,
+            'spouses'   => $spouses,
         ];
+    }
+
+    /**
+     * Подобрать каждому человеку схемы одного супруга для типа «потомки с
+     * супругами». Правила выбора (детерминированные):
+     *  1) семьи с детьми важнее бездетных; чем больше детей — тем выше;
+     *  2) среди равных — неразведённый брак важнее разведённого;
+     *  3) затем более ранняя дата брака; без даты — в конце;
+     *  4) при полном равенстве — порядок семей в GEDCOM.
+     * Скрытые в respect-режиме супруги и семьи не показываются вовсе; супруг,
+     * который сам уже есть в схеме как кровный потомок, второй раз не рисуется.
+     *
+     * @param array<string,bool> $seen уже добавленные в схему персоны
+     * @param callable(Individual):int $add
+     * @return array<string,string> xref человека => xref супруга
+     */
+    private function attachSpouses(Tree $tree, object $factory, array $seen, callable $add, bool &$trunc): array
+    {
+        $spouses = [];
+
+        foreach (array_keys($seen) as $personXref) {
+            $person = $factory->make((string) $personXref, $tree);
+
+            if (!$person instanceof Individual) {
+                continue;
+            }
+
+            $best       = null;
+            $bestRank   = null;
+            $bestPerson = null;
+
+            foreach ($person->spouseFamilies() as $family) {
+                if (!$family instanceof Family || !$this->visibility->canShowFamily($family)) {
+                    continue;
+                }
+
+                $husband = $family->husband();
+                $wife    = $family->wife();
+                $spouse  = null;
+
+                if ($husband instanceof Individual && $husband->xref() === $person->xref()) {
+                    $spouse = $wife;
+                } elseif ($wife instanceof Individual && $wife->xref() === $person->xref()) {
+                    $spouse = $husband;
+                }
+
+                if (!$spouse instanceof Individual || $spouse->xref() === $person->xref()) {
+                    continue;
+                }
+
+                $spouseXref = $spouse->xref();
+
+                // У пары бывает две записи семьи — берём лучшую из них.
+                if (isset($seen[$spouseXref]) || !$this->visibility->canShowIndividual($spouse)) {
+                    continue;
+                }
+
+                $childCount = 0;
+
+                foreach ($family->children() as $child) {
+                    if ($child instanceof Individual) {
+                        $childCount++;
+                    }
+                }
+
+                $marriage = $family->getMarriageDate();
+                $marriageKey = $marriage->isOK()
+                    ? (int) $marriage->minimumDate()->year * 10000
+                        + (int) $marriage->minimumDate()->month * 100
+                        + (int) $marriage->minimumDate()->day
+                    : PHP_INT_MAX;
+
+                $rank = [
+                    $childCount > 0 ? 0 : 1,
+                    -$childCount,
+                    Marriage::isDivorced($family) ? 1 : 0,
+                    $marriageKey,
+                ];
+
+                if ($bestRank === null || $rank < $bestRank) {
+                    $bestRank   = $rank;
+                    $best       = $spouseXref;
+                    $bestPerson = $spouse;
+                }
+            }
+
+            if ($best === null || !$bestPerson instanceof Individual) {
+                continue;
+            }
+
+            $added = $add($bestPerson);
+
+            if ($added === 0) {
+                $trunc = true;
+                continue;
+            }
+
+            $spouses[(string) $personXref] = $best;
+        }
+
+        return $spouses;
     }
 
     /**

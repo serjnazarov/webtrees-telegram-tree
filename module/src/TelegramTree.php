@@ -387,6 +387,7 @@ class TelegramTree extends AbstractModule implements ModuleConfigInterface, Modu
             'delivery_mode'    => $body->string('delivery_mode', 'auto'),
             'privacy_mode'     => $body->string('privacy_mode', 'respect'),
             'language'         => $body->string('language', 'auto'),
+            'watermark_text'   => mb_substr(trim(preg_replace('/[\r\n\t]+/u', ' ', $body->string('watermark_text', '')) ?? ''), 0, 80),
             'digest_frequency' => $body->string('digest_frequency', 'off'),
             'digest_time'      => $body->string('digest_time', '09:00'),
             'digest_weekday'   => $body->string('digest_weekday', '1'),

@@ -9,6 +9,7 @@ use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Registry;
 use Nazarov\Webtrees\Module\TelegramTree\Render\RelationRenderer;
 use Nazarov\Webtrees\Module\TelegramTree\Render\StatsRenderer;
+use Nazarov\Webtrees\Module\TelegramTree\Render\TimelineRenderer;
 use Nazarov\Webtrees\Module\TelegramTree\Render\TreeRenderer;
 use Nazarov\Webtrees\Module\TelegramTree\Services\ChartData;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Events;
@@ -20,6 +21,7 @@ use Nazarov\Webtrees\Module\TelegramTree\Services\PersonSearch;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Settings;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Stats;
 use Nazarov\Webtrees\Module\TelegramTree\Services\TelegramApi;
+use Nazarov\Webtrees\Module\TelegramTree\Services\TimelineData;
 use Nazarov\Webtrees\Module\TelegramTree\Services\Visibility;
 use Nazarov\Webtrees\Module\TelegramTree\TelegramTree;
 use Throwable;
@@ -297,9 +299,15 @@ final class WebhookHandler
     private function navKeyboard(bool $withBackToResults): array
     {
         $rows = [
-            [['text' => $this->t('⬆️ Предки'), 'callback_data' => 'type:ancestors']],
-            [['text' => $this->t('⬇️ Потомки'), 'callback_data' => 'type:descendants']],
-            [['text' => $this->t('⏳ Предки и потомки'), 'callback_data' => 'type:hourglass']],
+            [
+                ['text' => $this->t('⬆️ Предки'), 'callback_data' => 'type:ancestors'],
+                ['text' => $this->t('⬇️ Потомки'), 'callback_data' => 'type:descendants'],
+            ],
+            [
+                ['text' => $this->t('⏳ Предки и потомки'), 'callback_data' => 'type:hourglass'],
+                ['text' => $this->t('👪 Потомки с супругами'), 'callback_data' => 'type:descendants_spouses'],
+            ],
+            [['text' => $this->t('📅 Хронология жизни'), 'callback_data' => 'type:timeline']],
             $withBackToResults
                 ? [['text' => $this->t('↩️ К результатам поиска'), 'callback_data' => 'back:pick']]
                 : [['text' => $this->t('🔍 Другой поиск'), 'callback_data' => 'find']],
@@ -700,9 +708,10 @@ final class WebhookHandler
     private function askDepth(int $chatId, array $state, string $type, int $messageId): void
     {
         $titles = [
-            'ancestors'   => $this->t('предков'),
-            'descendants' => $this->t('потомков'),
-            'hourglass'   => $this->t('предков и потомков'),
+            'ancestors'            => $this->t('предков'),
+            'descendants'          => $this->t('потомков'),
+            'descendants_spouses'  => $this->t('потомков с супругами'),
+            'hourglass'            => $this->t('предков и потомков'),
         ];
 
         $keyboard = [
@@ -800,7 +809,7 @@ final class WebhookHandler
 
         try {
             $chart = (new ChartData($this->settings, $this->lang))->build($tree, $xref, $type, $generations);
-            $file  = (new TreeRenderer())->render($chart, $this->settings->maxPixels());
+            $file  = (new TreeRenderer())->render($chart, $this->settings->maxPixels(), $this->settings->watermarkText());
         } catch (Throwable $ex) {
             $this->module->logError('render', $ex);
             $this->editOrSend(
@@ -818,9 +827,10 @@ final class WebhookHandler
         }
 
         $typeTitles = [
-            'ancestors'   => $this->t('предки'),
-            'descendants' => $this->t('потомки'),
-            'hourglass'   => $this->t('предки и потомки'),
+            'ancestors'            => $this->t('предки'),
+            'descendants'          => $this->t('потомки'),
+            'descendants_spouses'  => $this->t('потомки с супругами'),
+            'hourglass'            => $this->t('предки и потомки'),
         ];
 
         $caption = $label . "\n"
@@ -859,8 +869,27 @@ final class WebhookHandler
             ],
         ];
 
+        $this->sendChartDocument($chatId, $statusId, $file['path'], $fileName, $caption, $readyKeyboard, $readyState);
+    }
+
+    /**
+     * Отправить готовый PNG документом, убрать панель «Строю…» и сохранить
+     * состояние диалога (кнопки живут на самом документе).
+     *
+     * @param array<string,mixed> $readyKeyboard
+     * @param array<string,mixed> $readyState
+     */
+    private function sendChartDocument(
+        int $chatId,
+        int $statusId,
+        string $filePath,
+        string $fileName,
+        string $caption,
+        array $readyKeyboard,
+        array $readyState
+    ): void {
         try {
-            $result = $this->api->sendDocument($chatId, $file['path'], $fileName, $caption, $readyKeyboard);
+            $result = $this->api->sendDocument($chatId, $filePath, $fileName, $caption, $readyKeyboard);
 
             if (($result['ok'] ?? false) !== true) {
                 $this->editOrSend(
@@ -887,10 +916,134 @@ final class WebhookHandler
             );
             $readyState['message_id'] = $statusId;
         } finally {
-            @unlink($file['path']);
+            @unlink($filePath);
         }
 
         $this->settings->setChatState($chatId, $readyState);
+    }
+
+    /**
+     * Хронология жизни персоны: PNG-шкала событий, а если дат мало —
+     * текстовый ответ со списком того, что есть.
+     *
+     * @param array<string,mixed> $state
+     */
+    private function drawTimeline(int $chatId, array $state, int $messageId): void
+    {
+        $xref  = (string) ($state['person'] ?? '');
+        $label = (string) ($state['label'] ?? '');
+
+        $statusId = $this->editOrSend($chatId, $messageId, $this->t('⏳ Строю хронологию…'), ['inline_keyboard' => []]);
+        $this->api->sendChatAction($chatId, 'upload_document');
+
+        $tree = $this->settings->tree();
+
+        if ($tree === null || $xref === '') {
+            $this->editOrSend(
+                $chatId,
+                $statusId,
+                $this->t('Не могу построить хронологию: потеряна выбранная персона. Начните поиск заново.'),
+                $this->cancelKeyboard()
+            );
+            $this->settings->setChatState($chatId, [
+                'state'      => 'await_person',
+                'message_id' => $statusId,
+            ]);
+
+            return;
+        }
+
+        $individual = Registry::individualFactory()->make($xref, $tree);
+
+        if (!$individual instanceof Individual
+            || !(new Visibility($this->settings))->canShowIndividual($individual)) {
+            $this->editOrSend(
+                $chatId,
+                $statusId,
+                $this->t('Эта персона скрыта настройками приватности дерева.'),
+                $this->resultKeyboard()
+            );
+            $this->settings->clearChatState($chatId);
+
+            return;
+        }
+
+        $timeline = (new TimelineData($this->settings, $this->lang))->collect($tree, $xref);
+        $label    = $label !== '' ? $label : PersonInfo::label($individual, $this->lang);
+
+        $readyKeyboard = [
+            'inline_keyboard' => [
+                [['text' => $this->t('🔁 Другая схема'), 'callback_data' => 'back:type']],
+                [['text' => $this->t('🔍 Новый поиск'), 'callback_data' => 'find']],
+                [['text' => $this->t('✖️ Закрыть'), 'callback_data' => 'cancel']],
+            ],
+        ];
+
+        $readyState = [
+            'state'      => 'ready_to_draw',
+            'person'     => $xref,
+            'label'      => $label,
+            'type'       => 'timeline',
+            'depth'      => 'timeline',
+            'candidates' => is_array($state['candidates'] ?? null) ? array_values($state['candidates']) : [],
+            'total'      => (int) ($state['total'] ?? 0),
+            'message_id' => $statusId,
+        ];
+
+        if (!$timeline['enough']) {
+            if ($timeline['total'] === 0) {
+                $text = $this->t('У этой персоны пока нет датированных событий для хронологии.');
+            } else {
+                $lines = [$this->t('Для хронологии мало дат (нужно минимум два разных года). Вот что есть:')];
+
+                foreach ($timeline['events'] as $event) {
+                    $lines[] = '• ' . $event['date'] . ' — ' . $event['text'];
+                }
+
+                $text = implode("\n", $lines);
+            }
+
+            $newId = $this->editOrSend($chatId, $statusId, $label . "\n\n" . $text, $readyKeyboard);
+            $readyState['message_id'] = $newId;
+            $this->settings->setChatState($chatId, $readyState);
+
+            return;
+        }
+
+        try {
+            $file = (new TimelineRenderer())->render([
+                'events'  => $timeline['events'],
+                'omitted' => $timeline['omitted'],
+                'total'   => $timeline['total'],
+                'label'   => $label,
+            ], $this->settings->maxPixels(), $this->lang, $this->settings->watermarkText());
+        } catch (Throwable $ex) {
+            $this->module->logError('timeline', $ex);
+            $this->editOrSend(
+                $chatId,
+                $statusId,
+                $this->t('Не получилось нарисовать хронологию. Попробуйте ещё раз или выберите другой тип схемы.'),
+                $this->cancelKeyboard()
+            );
+            $this->settings->setChatState($chatId, [
+                'state'      => 'await_person',
+                'message_id' => $statusId,
+            ]);
+
+            return;
+        }
+
+        $caption = $label . "\n" . $this->t('Тип: хронология жизни · событий: {count}', ['count' => $file['count']]);
+
+        if ($file['omitted'] > 0) {
+            $caption .= "\n" . $this->t('⚠️ Показаны не все события: ещё {n} не поместилось', ['n' => $file['omitted']]);
+        }
+
+        if ($file['scale'] < 0.95) {
+            $caption .= "\n" . $this->t('⚠️ Хронология широкая — шрифт уменьшен, открывайте файл и увеличивайте.');
+        }
+
+        $this->sendChartDocument($chatId, $statusId, $file['path'], 'timeline.png', $caption, $readyKeyboard, $readyState);
     }
 
     /**
@@ -1030,7 +1183,7 @@ final class WebhookHandler
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
-            $file    = (new StatsRenderer())->render($stats, 2400, $this->lang);
+            $file    = (new StatsRenderer())->render($stats, 2400, $this->lang, $this->settings->watermarkText());
             $caption = $this->t('Статистика дерева «{title}»', ['title' => (string) ($stats['tree_title'] ?? '')]);
             $result  = $this->api->sendDocument($chatId, $file['path'], 'stats.png', $caption, $this->resultKeyboard());
             @unlink($file['path']);
@@ -1243,7 +1396,7 @@ final class WebhookHandler
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
-            $file = (new RelationRenderer())->render($result);
+            $file = (new RelationRenderer())->render($result, 2400, $this->settings->watermarkText());
         } catch (Throwable $ex) {
             $this->module->logError('kinship-render', $ex);
             $this->editOrSend($chatId, $statusId, $text, $keyboard);
@@ -1556,10 +1709,16 @@ final class WebhookHandler
         if (str_starts_with($data, 'type:')) {
             $type = substr($data, 5);
 
-            if (!in_array($type, ['ancestors', 'descendants', 'hourglass'], true)
+            if (!in_array($type, ['ancestors', 'descendants', 'descendants_spouses', 'hourglass', 'timeline'], true)
                 || ($state['state'] ?? '') !== 'await_type') {
                 $this->settings->clearChatState($chatId);
                 $this->sendMenu($chatId, $messageId);
+
+                return;
+            }
+
+            if ($type === 'timeline') {
+                $this->drawTimeline($chatId, $state, $messageId);
 
                 return;
             }

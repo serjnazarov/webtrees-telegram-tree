@@ -22,18 +22,24 @@ final class TreeRenderer
     private const BOX_H     = 78;
     private const GAP_X     = 14;
     private const GAP_Y     = 34;
+    private const PAIR_GAP  = 8;
     private const PAD       = 10;
     private const FONT_NAME = 15;
     private const FONT_DATE = 12;
     private const MARGIN    = 24;
     private const LINE      = '#8a99a8';
+    private const SPOUSE_FILL   = '#f7f4ee';
+    private const SPOUSE_STROKE = '#8a7a5c';
+
+    /** Предел площади холста в пикселях (truecolor ≈ 4 байта на пиксель). */
+    private const MAX_AREA = 8_000_000;
 
     /**
-     * @param array{people: array<string,array{name:string,dates:string}>, rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>, truncated: bool} $chart
+     * @param array{people: array<string,array{name:string,dates:string}>, rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>, truncated: bool, spouses?: array<string,string>} $chart
      *
      * @return array{path:string,width:int,height:int,count:int,scale:float,truncated:bool}
      */
-    public function render(array $chart, int $maxPixels = 4000): array
+    public function render(array $chart, int $maxPixels = 4000, string $watermark = ''): array
     {
         if ($chart['people'] === []) {
             throw new RuntimeException('Нет данных для схемы.');
@@ -49,30 +55,27 @@ final class TreeRenderer
             $maxDesc   = max($maxDesc, $row);
         }
 
-        $colW  = self::BOX_W + self::GAP_X;
-        $slotW = max(2 ** $maxAncest, 1) * $colW;
+        $pairs = isset($chart['spouses']) && is_array($chart['spouses']) && $chart['spouses'] !== [];
+        $colW  = $pairs
+            ? (self::BOX_W * 2 + self::PAIR_GAP + self::GAP_X)
+            : (self::BOX_W + self::GAP_X);
 
-        [$positions, $contentWidth, $contentHeight] = $this->layout($chart, $maxAncest, $maxDesc, $colW, $slotW);
+        [$positions, $contentWidth, $contentHeight] = $this->layout($chart, $maxAncest, $maxDesc, $colW, $pairs);
 
         $totalW = (int) ceil($contentWidth + self::MARGIN * 2);
         $totalH = (int) ceil($contentHeight + self::MARGIN * 2);
 
-        $scale = min(2.0, ($maxPixels - 4) / max($totalW, $totalH, 1));
-        // Нижняя граница — только чтобы совсем не размылось.
-        $scale = max($scale, 0.35);
+        // Жёстко держим итоговый холст в пределах max_pixels по стороне и
+        // разумной площади: раньше нижняя граница масштаба 0.35 могла выдать
+        // холст 15000 px и съесть память на хостинге с лимитом 128 МБ.
+        $scale = min(
+            2.0,
+            ($maxPixels - 4) / max($totalW, $totalH, 1),
+            sqrt(self::MAX_AREA / max($totalW * $totalH, 1))
+        );
+        $scale = max($scale, 0.01);
 
-        // Жёсткий предел холста, чтобы не пытаться создать гигантский GD-холст.
-        $hardLimit = 15000;
-
-        if ($totalW * $scale > $hardLimit) {
-            $scale = $hardLimit / $totalW;
-        }
-
-        if ($totalH * $scale > $hardLimit) {
-            $scale = $hardLimit / $totalH;
-        }
-
-        [$path, $width, $height] = $this->draw($chart, $positions, $totalW, $totalH, $scale);
+        [$path, $width, $height] = $this->draw($chart, $positions, $totalW, $totalH, $scale, $watermark);
 
         return [
             'path'      => $path,
@@ -85,11 +88,11 @@ final class TreeRenderer
     }
 
     /**
-     * @param array{rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>} $chart
+     * @param array{rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>, spouses?: array<string,string>} $chart
      *
      * @return array{0: array<string,array{x:float,y:float}>, 1: float, 2: float}
      */
-    private function layout(array $chart, int $maxAncest, int $maxDesc, float $colW, float $slotW): array
+    private function layout(array $chart, int $maxAncest, int $maxDesc, float $colW, bool $pairs = false): array
     {
         $rows     = $chart['rows'];
         $rowH     = self::BOX_H + self::GAP_Y;
@@ -126,7 +129,7 @@ final class TreeRenderer
         $leaf    = 0;
         $descSet = [];
 
-        $place = function (string $xref) use (&$place, &$pos, &$leaf, &$descSet, $children, $colW): float {
+        $place = function (string $xref) use (&$place, &$pos, &$leaf, &$descSet, $children, $colW, $pairs): float {
             $kids = [];
 
             foreach (($children[$xref] ?? []) as $kid) {
@@ -136,7 +139,9 @@ final class TreeRenderer
             }
 
             if ($kids === []) {
-                $center = $leaf * $colW + $colW / 2;
+                // В режиме пар слот шире: человек встаёт в левую половину,
+                // супруг — справа, поэтому центр слота — центр бокса человека.
+                $center = $leaf * $colW + ($pairs ? self::BOX_W / 2 : $colW / 2);
                 $leaf++;
             } else {
                 $xs = [];
@@ -279,9 +284,15 @@ final class TreeRenderer
         $minX = INF;
         $maxX = -INF;
 
-        foreach ($pos as $point) {
+        foreach ($pos as $xref => $point) {
+            $right = $point['x'] + self::BOX_W;
+
+            if ($pairs && isset($chart['spouses'][(string) $xref])) {
+                $right += self::PAIR_GAP + self::BOX_W;
+            }
+
             $minX = min($minX, $point['x']);
-            $maxX = max($maxX, $point['x'] + self::BOX_W);
+            $maxX = max($maxX, $right);
         }
 
         if (!is_finite($minX)) {
@@ -299,15 +310,15 @@ final class TreeRenderer
     }
 
     /**
-     * @param array{people: array<string,array{name:string,dates:string}>, rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>} $chart
+     * @param array{people: array<string,array{name:string,dates:string}>, rows: array<int,array<int,string>>, edges: list<array{from:string,to:string}>, spouses?: array<string,string>} $chart
      * @param array<string,array{x:float,y:float}> $pos
      *
      * @return array{0:string,1:int,2:int}
      */
-    private function draw(array $chart, array $pos, int $totalW, int $totalH, float $scale): array
+    private function draw(array $chart, array $pos, int $totalW, int $totalH, float $scale, string $watermark = ''): array
     {
-        $outputW = (int) ceil($totalW * $scale);
-        $outputH = (int) ceil($totalH * $scale);
+        $outputW = max(1, (int) floor($totalW * $scale));
+        $outputH = max(1, (int) floor($totalH * $scale));
         $canvas  = new GdCanvas(
             $outputW,
             $outputH,
@@ -439,6 +450,7 @@ final class TreeRenderer
         }
 
         foreach ($pos as $xref => $point) {
+            $xref   = (string) $xref;
             $person = $chart['people'][$xref] ?? null;
 
             if ($person === null) {
@@ -448,39 +460,76 @@ final class TreeRenderer
             $x = $point['x'];
             $y = $point['y'];
 
-            $canvas->roundedRect($x, $y, self::BOX_W, self::BOX_H, 6, '#f4f7fb', '#3c4f63', 1.6);
+            $this->personBox($canvas, $x, $y, $person);
 
-            $lines  = GdCanvas::wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, 3, true);
-            $lineH  = self::FONT_NAME + 2;
-            $startY = $y + 20;
-            $index  = 0;
+            $spouseXref = isset($chart['spouses'][$xref]) ? (string) $chart['spouses'][$xref] : '';
+            $spouse     = $spouseXref !== '' ? ($chart['people'][$spouseXref] ?? null) : null;
 
-            foreach ($lines as $line) {
-                $canvas->text(
-                    $line,
-                    $x + self::BOX_W / 2,
-                    $startY + $index * $lineH,
-                    self::FONT_NAME,
-                    '#12212e',
-                    'middle'
+            if (is_array($spouse)) {
+                $sx = $x + self::BOX_W + self::PAIR_GAP;
+
+                // Черта брака между боксами пары.
+                $canvas->line(
+                    $x + self::BOX_W,
+                    $y + self::BOX_H / 2,
+                    $sx,
+                    $y + self::BOX_H / 2,
+                    self::LINE,
+                    1.5
                 );
-                $index++;
-            }
 
-            if ($person['dates'] !== '') {
-                $canvas->text(
-                    $person['dates'],
-                    $x + self::BOX_W / 2,
-                    $startY + $index * $lineH,
-                    self::FONT_DATE,
-                    '#5a6b7a',
-                    'middle'
-                );
+                $this->personBox($canvas, $sx, $y, $spouse, self::SPOUSE_FILL, self::SPOUSE_STROKE);
             }
+        }
+
+        if ($watermark !== '') {
+            $canvas->watermark($watermark);
         }
 
         $path = $canvas->save();
 
         return [$path, $canvas->width(), $canvas->height()];
+    }
+
+    /**
+     * @param array{name:string,dates:string} $person
+     */
+    private function personBox(
+        GdCanvas $canvas,
+        float $x,
+        float $y,
+        array $person,
+        string $fill = '#f4f7fb',
+        string $stroke = '#3c4f63'
+    ): void {
+        $canvas->roundedRect($x, $y, self::BOX_W, self::BOX_H, 6, $fill, $stroke, 1.6);
+
+        $lines  = GdCanvas::wrap($person['name'], self::BOX_W - self::PAD * 2, self::FONT_NAME, 3, true);
+        $lineH  = self::FONT_NAME + 2;
+        $startY = $y + 20;
+        $index  = 0;
+
+        foreach ($lines as $line) {
+            $canvas->text(
+                $line,
+                $x + self::BOX_W / 2,
+                $startY + $index * $lineH,
+                self::FONT_NAME,
+                '#12212e',
+                'middle'
+            );
+            $index++;
+        }
+
+        if ($person['dates'] !== '') {
+            $canvas->text(
+                $person['dates'],
+                $x + self::BOX_W / 2,
+                $startY + $index * $lineH,
+                self::FONT_DATE,
+                '#5a6b7a',
+                'middle'
+            );
+        }
     }
 }

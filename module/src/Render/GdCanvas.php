@@ -157,7 +157,16 @@ final class GdCanvas
 
         $points = $this->roundedRectPoints($left, $top, $right, $bottom, $r);
 
-        imagefilledpolygon($this->image, $points, $this->color($fill));
+        // PHP 8.1+ принимает у polygon плоский список координат; вложенные
+        // пары PHP 8.3 трактует как две точки и заливка молча пропадает.
+        $flat = [];
+
+        foreach ($points as $point) {
+            $flat[] = (int) round($point[0]);
+            $flat[] = (int) round($point[1]);
+        }
+
+        imagefilledpolygon($this->image, $flat, $this->color($fill));
 
         if ($stroke !== '' && $strokeWidth > 0) {
             $this->strokeClosedPolygon($points, $stroke, $strokeWidth);
@@ -255,6 +264,52 @@ final class GdCanvas
         }
 
         $this->text($text, $x, $y, $size, $fill, $anchor, $bold);
+    }
+
+    /**
+     * Полупрозрачная подпись в правом нижнем углу готовой картинки.
+     *
+     * Размер и отступы считаются в пикселях итогового холста, а не в
+     * логических координатах рендера: иначе на схеме с масштабом 2 подпись
+     * вырастает вдвое, а на сжатой схеме — превращается в пылинку.
+     */
+    public function watermark(string $text): void
+    {
+        $text = preg_replace('/[\r\n\t]+/u', ' ', $text) ?? $text;
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+
+        if ($text === '') {
+            return;
+        }
+
+        $w = $this->width;
+        $h = $this->height;
+        $margin   = max(6, (int) round(min($w, $h) * 0.012));
+        $maxWidth = max(40, (int) floor($w * 0.45));
+        $fontPx   = max(9, min(20, (int) round(min($w, $h) * 0.014)));
+        $width    = self::measurePx($text, $fontPx, $this->font);
+
+        while ($fontPx > 7 && $width > $maxWidth) {
+            $fontPx--;
+            $width = self::measurePx($text, $fontPx, $this->font);
+        }
+
+        if ($width > $maxWidth) {
+            $trimmed = $text;
+
+            while ($trimmed !== '' && self::measurePx($trimmed . '…', $fontPx, $this->font) > $maxWidth) {
+                $trimmed = mb_substr($trimmed, 0, mb_strlen($trimmed) - 1);
+            }
+
+            $text  = $trimmed . '…';
+            $width = self::measurePx($text, $fontPx, $this->font);
+        }
+
+        $color = imagecolorallocatealpha($this->image, 100, 116, 139, 64);
+        $x     = max(0, $w - $margin - $width);
+        $y     = max($fontPx, $h - $margin);
+
+        imagettftext($this->image, $fontPx, 0, $x, $y, $color, $this->font, $text);
     }
 
     public function save(): string

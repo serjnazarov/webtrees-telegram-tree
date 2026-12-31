@@ -23,10 +23,17 @@ final class StatsRenderer
      *
      * @return array{path:string,width:int,height:int}
      */
-    public function render(array $stats, int $maxPixels = 2400, string $lang = Lang::EN): array
+    public function render(array $stats, int $maxPixels = 2400, string $lang = Lang::EN, string $watermark = ''): array
     {
         $lang = Lang::normalize($lang);
-        $canvas = new GdCanvas(self::W, self::H, '#eef2f7');
+        $scale = min(1.0, max(0.1, $maxPixels / max(self::W, self::H)));
+        $canvas = new GdCanvas(
+            max(1, (int) floor(self::W * $scale)),
+            max(1, (int) floor(self::H * $scale)),
+            '#eef2f7',
+            $scale,
+            $scale
+        );
 
         $title = Lang::translate($lang, 'Дерево «{title}» в цифрах', ['title' => (string) ($stats['tree_title'] ?? '')]);
         $canvas->text($title, self::MARGIN, 62, 40, '#12212e', 'start', true);
@@ -122,6 +129,10 @@ final class StatsRenderer
             $y   = self::MARGIN + self::HEADER_H + $row * ($tileH + self::GAP);
             $this->tile($canvas, $x, $y, $tileW, $tileH, $tile);
             $index++;
+        }
+
+        if ($watermark !== '') {
+            $canvas->watermark($watermark);
         }
 
         $path = $canvas->save();

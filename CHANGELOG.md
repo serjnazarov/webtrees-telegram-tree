@@ -4,6 +4,19 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Optional watermark (`watermark_text` setting in the admin form): a semi-transparent caption in the bottom-right corner of all generated images (tree, relation, `/stats`, timeline); empty by default.
+- Life timeline chart: a new “📅 Life timeline” button on the chart-type screen builds a horizontal year axis with events (birth, baptism, marriage/divorce, children births, death/burial) for the person and their immediate family; shows up to 24 events and explains when there are too few dates.
+- “👪 Descendants with spouses” chart type: each descendant (and the root) is drawn next to one spouse, chosen from the family with shown children (non-divorced and earliest marriage as tie-breakers); spouses hidden by privacy are skipped, and `MAX_PEOPLE` counts them.
+- `tests/run.php`: standalone PHP + GD checks for `GdCanvas` (watermark) and all renderers.
+
+### Fixed
+
+- Rounded boxes are filled again: `imagefilledpolygon()` expected flat coordinates, so on PHP 8.3 every box in charts and `/stats` was drawn outlined but hollow.
+- Generated charts now always fit into `max_pixels` and a fixed area budget (8 MP) instead of a 15000 px hard cap with a minimum scale of 0.35, which could allocate a huge GD canvas on shared hosting.
+- `/stats` honours the `max_pixels` setting.
+
 ## 0.7.2 — 2026-12-18
 
 ### Fixed

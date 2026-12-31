@@ -206,6 +206,13 @@ $hasUpdate = $latest !== '' && version_compare($latest, $module->customModuleVer
                         <div class="form-text"><?= $h('В режиме «Авто» язык берётся из language_code пользователя Telegram; текст админки берётся из языка webtrees.') ?></div>
                     </div>
 
+                    <div class="mb-3">
+                        <label class="form-label" for="watermark_text"><?= $h('Подпись на картинках (водяной знак)') ?></label>
+                        <input class="form-control" type="text" maxlength="80" id="watermark_text" name="watermark_text"
+                               value="<?= e($settings->watermarkText()) ?>" placeholder="<?= $h('например, nazarovfamily.ru') ?>">
+                        <div class="form-text"><?= $h('Полупрозрачный текст в правом нижнем углу всех схем и статистики. Пусто — без подписи.') ?></div>
+                    </div>
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label class="form-label" for="max_pixels"><?= $h('Максимум пикселей по стороне') ?></label>

@@ -60,6 +60,17 @@ final class Settings
     }
 
     /**
+     * Подпись-водяной знак на картинках; пустая строка = выключено.
+     */
+    public function watermarkText(): string
+    {
+        $text = trim(preg_replace('/[\r\n\t]+/u', ' ', $this->get('watermark_text')) ?? '');
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+
+        return mb_substr($text, 0, 80);
+    }
+
+    /**
      * Longest side of the generated PNG, in pixels.
      */
     public function maxPixels(): int
@@ -428,6 +439,7 @@ final class Settings
     {
         $allowed = [
             'bot_token', 'allowed_chat_ids', 'default_depth', 'max_pixels', 'tree_id', 'proxy',
+            'watermark_text',
             'delivery_mode', 'privacy_mode', 'language',
             'digest_frequency', 'digest_time', 'digest_weekday', 'digest_days', 'digest_include_death',
         ];
