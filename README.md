@@ -2,7 +2,7 @@
 
 A webtrees 2.x custom module that turns a Telegram bot into a family-tree assistant:
 
-- find a person and receive a compact PNG chart of their ancestors, descendants, hourglass tree, descendants with spouses, or a life timeline;
+- find a person and receive a compact PNG chart of their ancestors, descendants, hourglass tree or life timeline; tree charts can optionally include spouses;
 - birthdays, wedding anniversaries and memorial dates (`/today`), plus a scheduled digest;
 - how two people are related (`/related`) with a relationship chart;
 - “me in the tree” card (`/me`), including current and former spouses;

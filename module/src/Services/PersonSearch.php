@@ -27,8 +27,11 @@ final class PersonSearch
 {
     private const MAX_SCAN = 20000;
 
-    public function __construct(private Settings $settings)
+    private string $lang;
+
+    public function __construct(private Settings $settings, string $lang = Lang::EN)
     {
+        $this->lang = Lang::normalize($lang);
     }
 
     /**
@@ -72,7 +75,7 @@ final class PersonSearch
             if ($score > 0) {
                 $found[] = [
                     'xref'  => $individual->xref(),
-                    'label' => PersonInfo::label($individual),
+                    'label' => PersonInfo::label($individual, $this->lang),
                     'score' => $score,
                 ];
             }

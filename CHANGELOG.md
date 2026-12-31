@@ -8,8 +8,9 @@ All notable changes to this module are documented in this file.
 
 - Optional watermark (`watermark_text` setting in the admin form): a semi-transparent caption in the bottom-right corner of all generated images (tree, relation, `/stats`, timeline); empty by default.
 - Life timeline chart: a new “📅 Life timeline” button on the chart-type screen builds a horizontal year axis with events (birth, baptism, marriage/divorce, children births, death/burial) for the person and their immediate family; shows up to 24 events and explains when there are too few dates.
-- “👪 Descendants with spouses” chart type: each descendant (and the root) is drawn next to one spouse, chosen from the family with the most visible children (non-divorced and earliest marriage as tie-breakers); spouses hidden by privacy are skipped, a spouse already present in the chart is not drawn twice, and `MAX_PEOPLE` counts them.
+- “With spouses” toggle on the depth screen for the “Descendants” and “Ancestors and descendants” charts (`toggle:spouses`): adds one spouse next to the root and each descendant, chosen from the family with the most visible children (non-divorced and earliest marriage as tie-breakers); spouses hidden by privacy are skipped, a spouse already present in the chart is not drawn twice, and `MAX_PEOPLE` counts them. Ancestors need no toggle: their spouse is the second parent already on the chart.
 - The timeline merges duplicate family records (same marriage/divorce/child event is shown once), keeps marriages recorded with only one spouse in the family, converts non-Gregorian dates to Gregorian for the axis, and handles GEDCOM date qualifiers/ranges (`ABT`, `BEF`, `AFT`, `FROM`, `TO`, `BET`…).
+- Sectioned help: new “❓ Help” button in the main menu and `/help` with topics (search and charts, spouses, timeline, relationship, dates and digest, commands, privacy) switched in the same message.
 - `tests/run.php`: standalone PHP + GD checks for `GdCanvas` (watermark) and all renderers.
 
 ### Fixed
@@ -17,6 +18,7 @@ All notable changes to this module are documented in this file.
 - Rounded boxes are filled again: `imagefilledpolygon()` expected flat coordinates, so on PHP 8.3 every box in charts and `/stats` was drawn outlined but hollow.
 - Generated charts now always fit into `max_pixels` and a fixed area budget (8 MP) instead of a 15000 px hard cap with a minimum scale of 0.35, which could allocate a huge GD canvas on shared hosting; duplicate family records no longer duplicate edges or shift nodes, and cyclic descendant edges are ignored during layout.
 - `/stats` and `/related` honour the `max_pixels` setting, and `/stats` renders an empty statistics array without PHP warnings.
+- Search result labels use the bot language (`род. 09.07.1983` instead of `b. 09.07.1983` in Russian), the depth prompt shows real line breaks instead of literal `\n\n`, and chart file names use readable hyphens (`tree-descendants-spouses-all.png`).
 
 ## 0.7.2 — 2026-12-18
 

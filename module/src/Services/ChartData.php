@@ -40,7 +40,7 @@ final class ChartData
     /**
      * @return array{people: array<string,array{name:string,dates:string}>, rows: array<int,list<string>>, edges: list<array{from:string,to:string}>, truncated: bool, spouses: array<string,string>}
      */
-    public function build(Tree $tree, string $xref, string $type, int $depth): array
+    public function build(Tree $tree, string $xref, string $type, int $depth, bool $withSpouses = false): array
     {
         $factory = Registry::individualFactory();
         $root    = $factory->make($xref, $tree);
@@ -87,13 +87,29 @@ final class ChartData
             $this->collectAncestors($root, $depth, $add, $edges, $rows, $trunc);
         }
 
-        if ($type === 'descendants' || $type === 'descendants_spouses' || $type === 'hourglass') {
+        if ($type === 'descendants' || $type === 'hourglass') {
             $this->collectDescendants($root, $depth, $add, $edges, $rows, $trunc);
         }
 
-        $spouses = $type === 'descendants_spouses'
-            ? $this->attachSpouses($tree, $factory, $seen, $add, $trunc)
-            : [];
+        // Супруги добавляются только к корню и потомкам (строки 0 и ниже):
+        // у предков супруг — это второй родитель, он уже нарисован парой.
+        $spouses = [];
+
+        if ($withSpouses && ($type === 'descendants' || $type === 'hourglass')) {
+            $primaries = [];
+
+            foreach ($rows as $row => $list) {
+                if ((int) $row < 0) {
+                    continue;
+                }
+
+                foreach ($list as $item) {
+                    $primaries[] = (string) $item;
+                }
+            }
+
+            $spouses = $this->attachSpouses($tree, $factory, $seen, $add, $trunc, array_values(array_unique($primaries)));
+        }
 
         ksort($rows);
 
@@ -118,13 +134,20 @@ final class ChartData
      *
      * @param array<string,bool> $seen уже добавленные в схему персоны
      * @param callable(Individual):int $add
+     * @param list<string> $primaries xref персон, к которым можно добавить супруга
      * @return array<string,string> xref человека => xref супруга
      */
-    private function attachSpouses(Tree $tree, object $factory, array &$seen, callable $add, bool &$trunc): array
-    {
+    private function attachSpouses(
+        Tree $tree,
+        object $factory,
+        array &$seen,
+        callable $add,
+        bool &$trunc,
+        array $primaries
+    ): array {
         $spouses = [];
 
-        foreach (array_keys($seen) as $personXref) {
+        foreach ($primaries as $personXref) {
             $person = $factory->make((string) $personXref, $tree);
 
             if (!$person instanceof Individual) {

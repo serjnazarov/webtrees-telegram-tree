@@ -462,4 +462,120 @@ How many generations?',
     'Брак' => 'Marriage',
     'Развод' => 'Divorce',
     'Показаны первые {a} из {b}.' => 'Showing the first {a} of {b}.',
+    '📅 Хронология' => '📅 Timeline',
+    '✅ С супругами' => '✅ With spouses',
+    '➕ С супругами' => '➕ With spouses',
+    '{type} с супругами' => '{type} with spouses',
+    '❓ Помощь' => '❓ Help',
+    '⬅️ К разделам помощи' => '⬅️ Back to help topics',
+    '🔍 Поиск и схемы' => '🔍 Search and charts',
+    '👪 Супруги на схемах' => '👪 Spouses on charts',
+    '🎂 Даты и дайджест' => '🎂 Dates and digest',
+    '🧭 Команды и кнопки' => '🧭 Commands and buttons',
+    '🔒 Приватность и доступ' => '🔒 Privacy and access',
+    '❓ Помощь
+
+Справка по боту: выберите раздел.
+
+Если что-то не получается — напишите Сергею Назарову: @serjnazarov' => '❓ Help
+
+Bot guide: choose a section.
+
+If something does not work, message Sergey Nazarov: @serjnazarov',
+    '🔍 Поиск и схемы
+
+1. Нажмите «Найти персону» или /find.
+2. Напишите фамилию (можно часть) или фамилию и имя — покажу до 5 совпадений.
+3. Выберите человека.
+4. Выберите тип схемы: предки, потомки, предки и потомки или хронология жизни.
+5. Для схем дерева выберите глубину: 3 колена, 5 колен или всё (до 12 колен).
+
+Схема приходит PNG-файлом: её можно открыть и увеличить. Если персон больше 400 или схема широкая — напишу об этом в подписи.' => '🔍 Search and charts
+
+1. Tap “Find a person” or send /find.
+2. Type a surname (or part of it) or surname and given name — I will show up to 5 matches.
+3. Choose a person.
+4. Choose the chart type: ancestors, descendants, ancestors and descendants, or life timeline.
+5. For tree charts choose the depth: 3 generations, 5 generations, or everything (up to 12 generations).
+
+The chart arrives as a PNG file, so you can open and zoom it. If there are more than 400 people or the chart is wide, I will mention it in the caption.',
+    '👪 Супруги на схемах
+
+В «Потомках» и «Предках и потомках» на экране выбора глубины есть переключатель «С супругами».
+
+Он добавляет на схему супруга (или супругу) рядом с потомками и с выбранным человеком: пары соединяются чертой брака, супруг выделен бежевым цветом. Нажимайте на переключатель, чтобы включить или выключить его перед выбором глубины.
+
+У предков супруг — это второй родитель, он уже есть на схеме, поэтому для схемы предков переключателя нет.' => '👪 Spouses on charts
+
+In “Descendants” and “Ancestors and descendants”, the depth screen has a “With spouses” toggle.
+
+It adds a spouse next to descendants and next to the selected person: couples are joined by a marriage line and the spouse is highlighted in beige. Tap the toggle to switch it on or off before choosing the depth.
+
+For ancestors the spouse is the other parent and is already shown on the chart, so the ancestors chart has no toggle.',
+    '📅 Хронология жизни
+
+Кнопка «Хронология» после выбора персоны — глубина не спрашивается.
+
+На схеме — ось лет и события: рождение, крещение, брак, развод, рождения детей, смерть, похороны. В хронологию попадают сама персона и её ближайшая семья.
+
+Показываю до 24 событий; если их больше — напишу в подписи, сколько не вошло. Если дат меньше двух разных лет — пришлю текстовый список событий.' => '📅 Life timeline
+
+The “Timeline” button after choosing a person — no depth step.
+
+The chart shows a year axis and events: birth, baptism, marriage, divorce, children births, death, burial. The timeline covers the person and their immediate family.
+
+It shows up to 24 events; if there are more, the caption says how many did not fit. If there are fewer than two different years, I will send a text list of events.',
+    '🔗 Как мы связаны
+
+Нажмите «Как мы связаны» или /related и введите двух человек по очереди. Если вы уже представились боту через /me, второго можно выбрать кнопкой «👤 Это я».
+
+Бот напишет, кем вы друг другу приходитесь, и пришлёт PNG-схему цепочки до общего предка.' => '🔗 How are we related
+
+Tap “How are we related” or send /related and enter two people one by one. If you have already introduced yourself with /me, you can pick yourself with the “👤 This is me” button.
+
+The bot will write how you are related and send a PNG chart of the chain up to the common ancestor.',
+    '🎂 Даты и дайджест
+
+/today или кнопка «Сегодня и даты» — дни рождения, свадьбы и дни памяти на сегодня, 7 или 30 дней.
+
+Дайджест приходит сам по расписанию, если он включён в админке модуля. Команда /digest пришлёт его сейчас.' => '🎂 Dates and digest
+
+/today or the “Today and dates” button — birthdays, weddings and memorial dates for today, 7 or 30 days.
+
+The digest arrives on schedule if it is enabled in the module settings. The /digest command sends it right now.',
+    '🧭 Команды и кнопки
+
+/find — найти персону и построить схему
+/related — как связаны два человека
+/today — дни рождения, годовщины и дни памяти
+/me — ваша карточка в дереве
+/stats — статистика дерева
+/digest — прислать дайджест сейчас
+/menu — главное меню
+/help — эта справка
+/cancel — отменить текущий шаг
+
+Диалог идёт в одном сообщении: кнопки меняют его на месте, «Назад» возвращает на шаг назад.' => '🧭 Commands and buttons
+
+/find — find a person and build a chart
+/related — how two people are related
+/today — birthdays, anniversaries and memorial dates
+/me — your card in the tree
+/stats — tree statistics
+/digest — send the digest now
+/menu — main menu
+/help — this help
+/cancel — cancel the current step
+
+The dialog lives in one message: buttons edit it in place, “Back” returns one step.',
+    '🔒 Приватность и доступ
+
+Бот работает только в личных чатах и отвечает только тем, чей chat_id вписан в белый список в админке модуля.
+
+По умолчанию бот уважает настройки приватности webtrees: скрытые для гостя персоны не попадают в поиск, дайджест, статистику и схемы (в схеме — «Скрыто»). Режим «Показывать всех» — отдельная настройка для закрытых семейных сайтов.' => '🔒 Privacy and access
+
+The bot works only in private chats and answers only to chat_ids listed in the module settings.
+
+By default the bot respects webtrees privacy: people hidden from guests do not appear in search, digest, statistics or charts (a chart shows “Hidden”). “Show everyone” is a separate option for private family sites.',
+
 ];
