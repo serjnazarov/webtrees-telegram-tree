@@ -4,6 +4,8 @@ All notable changes to this module are documented in this file.
 
 ## Unreleased
 
+## 0.8.0 — 2026-12-31
+
 ### Added
 
 - Optional watermark (`watermark_text` setting in the admin form): a semi-transparent caption in the bottom-right corner of all generated images (tree, relation, `/stats`, timeline); empty by default.
@@ -18,6 +20,7 @@ All notable changes to this module are documented in this file.
 - Rounded boxes are filled again: `imagefilledpolygon()` expected flat coordinates, so on PHP 8.3 every box in charts and `/stats` was drawn outlined but hollow.
 - Generated charts now always fit into `max_pixels` and a fixed area budget (8 MP) instead of a 15000 px hard cap with a minimum scale of 0.35, which could allocate a huge GD canvas on shared hosting; duplicate family records no longer duplicate edges or shift nodes, and cyclic descendant edges are ignored during layout.
 - `/stats` and `/related` honour the `max_pixels` setting, and `/stats` renders an empty statistics array without PHP warnings.
+- Help and captions clarify that `/digest` sends the digest only when it is enabled, and that a wide chart should be downloaded and zoomed outside Telegram.
 - Search result labels use the bot language (`род. 09.07.1983` instead of `b. 09.07.1983` in Russian), the depth prompt shows real line breaks instead of literal `\n\n`, and chart file names use readable hyphens (`tree-descendants-spouses-all.png`).
 
 ## 0.7.2 — 2026-12-18

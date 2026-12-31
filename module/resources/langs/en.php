@@ -392,7 +392,7 @@ How many generations?',
     '⏳ Строю схему…' => '⏳ Building the chart…',
     '⏳ Считаю статистику…' => '⏳ Calculating statistics…',
     '⚠️ Картинку отправить не удалось.' => '⚠️ Could not send the image.',
-    '⚠️ Схема широкая — шрифт уменьшен, открывайте файл и увеличивайте.' => '⚠️ The chart is wide — the font is reduced; open the file and zoom in.',
+    '⚠️ Схема широкая — шрифт уменьшен, скачайте файл, откройте и приближайте.' => '⚠️ The chart is wide — the font is reduced; download the file, open it and zoom in.',
     '⚠️ Уперлись в лимит {n} персон' => '⚠️ Hit the limit of {n} people',
     '✖️ Закрыть' => '✖️ Close',
     '✖️ Отмена' => '✖️ Cancel',
@@ -449,7 +449,7 @@ How many generations?',
     'Не получилось нарисовать хронологию. Попробуйте ещё раз или выберите другой тип схемы.' => 'Could not draw the timeline. Try again or choose another chart type.',
     'Тип: хронология жизни · событий: {count}' => 'Type: life timeline · events: {count}',
     '⚠️ Показаны не все события: ещё {n} не поместилось' => '⚠️ Not all events are shown: {n} more did not fit',
-    '⚠️ Хронология широкая — шрифт уменьшен, открывайте файл и увеличивайте.' => '⚠️ The timeline is wide — the font is reduced; open the file and zoom in.',
+    '⚠️ Хронология широкая — шрифт уменьшен, скачайте файл, откройте и приближайте.' => '⚠️ The timeline is wide — the font is reduced; download the file, open it and zoom in.',
     'Хронология жизни · событий: {n}' => 'Life timeline · events: {n}',
     'показаны {a} из {b}' => 'showing {a} of {b}',
     'Рождение' => 'Birth',
@@ -538,11 +538,11 @@ The bot will write how you are related and send a PNG chart of the chain up to t
 
 /today или кнопка «Сегодня и даты» — дни рождения, свадьбы и дни памяти на сегодня, 7 или 30 дней.
 
-Дайджест приходит сам по расписанию, если он включён в админке модуля. Команда /digest пришлёт его сейчас.' => '🎂 Dates and digest
+Дайджест приходит сам по расписанию, если он включён в админке модуля. Команда /digest пришлёт его сейчас, если он включён; если выключен — подскажет, где включить.' => '🎂 Dates and digest
 
 /today or the “Today and dates” button — birthdays, weddings and memorial dates for today, 7 or 30 days.
 
-The digest arrives on schedule if it is enabled in the module settings. The /digest command sends it right now.',
+The digest arrives on schedule if it is enabled in the module settings. The /digest command sends it right now if enabled; otherwise it tells you where to turn it on.',
     '🧭 Команды и кнопки
 
 /find — найти персону и построить схему
