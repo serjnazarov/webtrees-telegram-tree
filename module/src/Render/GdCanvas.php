@@ -286,7 +286,7 @@ final class GdCanvas
         $h = $this->height;
         $margin   = max(6, (int) round(min($w, $h) * 0.012));
         $maxWidth = max(40, (int) floor($w * 0.45));
-        $fontPx   = max(9, min(20, (int) round(min($w, $h) * 0.014)));
+        $fontPx   = max(11, min(20, (int) round(min($w, $h) * 0.014)));
         $width    = self::measurePx($text, $fontPx, $this->font);
 
         while ($fontPx > 7 && $width > $maxWidth) {
@@ -365,14 +365,32 @@ final class GdCanvas
             $lines[] = $current;
         }
 
+        // Одно длинное слово без пробелов (URL, двойная фамилия) режем по
+        // ширине: иначе оно вылезает из бокса и наезжает на соседа.
+        foreach ($lines as $index => $line) {
+            if (self::measurePx($line, $sizePx, $fontPath) <= $maxWidth) {
+                continue;
+            }
+
+            $trimmed = $line;
+
+            while ($trimmed !== '' && self::measurePx($trimmed . '…', $sizePx, $fontPath) > $maxWidth) {
+                $trimmed = mb_substr($trimmed, 0, mb_strlen($trimmed) - 1);
+            }
+
+            $lines[$index] = $trimmed . '…';
+        }
+
         if ($ellipsis && count($lines) >= $maxLines && implode(' ', $lines) !== $text) {
             $last = $lines[$maxLines - 1];
 
-            while ($last !== '' && self::measurePx($last . '…', $sizePx, $fontPath) > $maxWidth) {
-                $last = mb_substr($last, 0, mb_strlen($last) - 1);
-            }
+            if (!str_ends_with($last, '…')) {
+                while ($last !== '' && self::measurePx($last . '…', $sizePx, $fontPath) > $maxWidth) {
+                    $last = mb_substr($last, 0, mb_strlen($last) - 1);
+                }
 
-            $lines[$maxLines - 1] = $last . '…';
+                $lines[$maxLines - 1] = $last . '…';
+            }
         }
 
         return $lines === [] ? [''] : array_slice($lines, 0, $maxLines);

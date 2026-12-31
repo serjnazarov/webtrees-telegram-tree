@@ -455,4 +455,7 @@ return [
     'Брак: {name}' => 'Marriage: {name}',
     'Развод: {name}' => 'Divorce: {name}',
     'Рождение ребёнка: {name}' => 'Child born: {name}',
+    'Брак' => 'Marriage',
+    'Развод' => 'Divorce',
+    'Показаны первые {a} из {b}.' => 'Showing the first {a} of {b}.',
 ];

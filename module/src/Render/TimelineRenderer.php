@@ -79,7 +79,13 @@ final class TimelineRenderer
             $month = (int) ($event['month'] ?? 0);
             $day   = (int) ($event['day'] ?? 0);
 
-            $frac = $year + ($month > 0 ? ($month - 0.5) / 12.0 : 0.5) + ($day > 0 ? 0.01 : 0.0);
+            if ($month > 0) {
+                $dayFrac = $day > 0 ? ($day - 0.5) / 30.5 : 0.5;
+                $frac    = $year + (($month - 1) + $dayFrac) / 12.0;
+            } else {
+                $frac = $year + 0.5;
+            }
+
             $x    = self::MARGIN + ($frac - $from) / max(1, $to - $from) * $plotW;
 
             $text = (string) ($event['text'] ?? '');
@@ -135,10 +141,9 @@ final class TimelineRenderer
 
         $scale = min(
             2.0,
-            ($maxPixels - 4) / max(self::W, $totalH, 1),
+            max(1, $maxPixels - 4) / max(self::W, $totalH, 1),
             sqrt(self::MAX_AREA / max(self::W * $totalH, 1))
         );
-        $scale = max($scale, 0.02);
 
         $outputW = max(1, (int) floor(self::W * $scale));
         $outputH = max(1, (int) floor($totalH * $scale));
@@ -158,15 +163,18 @@ final class TimelineRenderer
 
         $canvas->text($subtitle, self::MARGIN, 82, 15, '#5a6b7a');
 
-        // Ось и засечки.
+        // Ось и засечки; подписи лет — позже, поверх выносок.
         $canvas->line(self::MARGIN, $axisY, self::W - self::MARGIN, $axisY, '#8a99a8', 2.0);
 
         $firstTick = (int) (ceil($from / $step) * $step);
+        $tickLabels = [];
+        $tickCount  = 0;
 
-        for ($tick = $firstTick; $tick <= $to; $tick += $step) {
+        for ($tick = $firstTick; $tick <= $to && $tickCount < 40; $tick += $step) {
             $tx = self::MARGIN + ($tick - $from) / max(1, $to - $from) * $plotW;
             $canvas->line($tx, $axisY - 6, $tx, $axisY + 6, '#8a99a8', 1.5);
-            $canvas->text((string) $tick, $tx, $axisY + 22, 13, '#5a6b7a', 'middle');
+            $tickLabels[] = [$tx, (string) $tick];
+            $tickCount++;
         }
 
         // Сначала все выноски, затем боксы (линия не должна перечёркивать чужой
@@ -216,7 +224,9 @@ final class TimelineRenderer
             $canvas->roundedRect((float) $item['x'] - 6, $axisY - 6, 12, 12, 6, $kindColor, '#ffffff', 1.6);
         }
 
-        // Легенда цветов в одну строку под подзаголовком? Достаточно подписи даты цветом.
+        foreach ($tickLabels as [$tx, $label]) {
+            $canvas->text($label, (float) $tx, $axisY + 22, 13, '#5a6b7a', 'middle');
+        }
 
         if ($watermark !== '') {
             $canvas->watermark($watermark);
@@ -236,13 +246,21 @@ final class TimelineRenderer
 
     private function tickStep(float $span): int
     {
-        foreach ([1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000] as $step) {
-            if ($span / $step <= 10) {
-                return $step;
+        $span = max(1.0, $span);
+
+        for ($pow = 0; $pow <= 9; $pow++) {
+            $base = 10 ** $pow;
+
+            foreach ([1, 2, 5] as $mult) {
+                $step = (int) ($base * $mult);
+
+                if ($step > 0 && $span / $step <= 10) {
+                    return $step;
+                }
             }
         }
 
-        return 10000;
+        return (int) max(1.0, ceil($span / 10));
     }
 
     /**

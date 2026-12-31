@@ -25,8 +25,9 @@ final class StatsRenderer
      */
     public function render(array $stats, int $maxPixels = 2400, string $lang = Lang::EN, string $watermark = ''): array
     {
-        $lang = Lang::normalize($lang);
-        $scale = min(1.0, max(0.1, $maxPixels / max(self::W, self::H)));
+        $lang  = Lang::normalize($lang);
+        $scale = min(1.0, max(1, $maxPixels) / max(self::W, self::H));
+        $scale = max($scale, 1 / max(self::W, self::H));
         $canvas = new GdCanvas(
             max(1, (int) floor(self::W * $scale)),
             max(1, (int) floor(self::H * $scale)),
@@ -60,6 +61,7 @@ final class StatsRenderer
         $birthMax  = $stats['birth_max'] ?? null;
         $longest   = is_array($stats['longest_lifespan'] ?? null) ? $stats['longest_lifespan'] : null;
         $largest   = (int) ($stats['largest_family'] ?? 0);
+        $avgLife   = $stats['avg_lifespan'] ?? null;
 
         $sexSub = Lang::translate($lang, 'мужчин {m} · женщин {f}', ['m' => $males, 'f' => $females]);
         if ($unknown > 0) {
@@ -93,8 +95,8 @@ final class StatsRenderer
             ],
             [
                 'title' => Lang::translate($lang, 'СРЕДНЯЯ ЖИЗНЬ'),
-                'value' => $stats['avg_lifespan'] !== null
-                    ? $stats['avg_lifespan'] . ' ' . self::yearsWord((int) $stats['avg_lifespan'], $lang)
+                'value' => $avgLife !== null
+                    ? $avgLife . ' ' . self::yearsWord((int) $avgLife, $lang)
                     : '—',
                 'sub'   => Lang::translate($lang, 'по {n} персонам с обеими датами', ['n' => (int) ($stats['lifespan_count'] ?? 0)]),
             ],

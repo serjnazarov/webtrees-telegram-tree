@@ -968,7 +968,24 @@ final class WebhookHandler
             return;
         }
 
-        $timeline = (new TimelineData($this->settings, $this->lang))->collect($tree, $xref);
+        try {
+            $timeline = (new TimelineData($this->settings, $this->lang))->collect($tree, $xref);
+        } catch (Throwable $ex) {
+            $this->module->logError('timeline-data', $ex);
+            $this->editOrSend(
+                $chatId,
+                $statusId,
+                $this->t('Не получилось нарисовать хронологию. Попробуйте ещё раз или выберите другой тип схемы.'),
+                $this->cancelKeyboard()
+            );
+            $this->settings->setChatState($chatId, [
+                'state'      => 'await_person',
+                'message_id' => $statusId,
+            ]);
+
+            return;
+        }
+
         $label    = $label !== '' ? $label : PersonInfo::label($individual, $this->lang);
 
         $readyKeyboard = [
@@ -998,6 +1015,13 @@ final class WebhookHandler
 
                 foreach ($timeline['events'] as $event) {
                     $lines[] = '• ' . $event['date'] . ' — ' . $event['text'];
+                }
+
+                if ($timeline['omitted'] > 0) {
+                    $lines[] = $this->t('Показаны первые {a} из {b}.', [
+                        'a' => $timeline['shown'],
+                        'b' => $timeline['total'],
+                    ]);
                 }
 
                 $text = implode("\n", $lines);
@@ -1183,7 +1207,7 @@ final class WebhookHandler
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
-            $file    = (new StatsRenderer())->render($stats, 2400, $this->lang, $this->settings->watermarkText());
+            $file    = (new StatsRenderer())->render($stats, $this->settings->maxPixels(), $this->lang, $this->settings->watermarkText());
             $caption = $this->t('Статистика дерева «{title}»', ['title' => (string) ($stats['tree_title'] ?? '')]);
             $result  = $this->api->sendDocument($chatId, $file['path'], 'stats.png', $caption, $this->resultKeyboard());
             @unlink($file['path']);
@@ -1396,7 +1420,7 @@ final class WebhookHandler
         $this->api->sendChatAction($chatId, 'upload_document');
 
         try {
-            $file = (new RelationRenderer())->render($result, 2400, $this->settings->watermarkText());
+            $file = (new RelationRenderer())->render($result, $this->settings->maxPixels(), $this->settings->watermarkText());
         } catch (Throwable $ex) {
             $this->module->logError('kinship-render', $ex);
             $this->editOrSend($chatId, $statusId, $text, $keyboard);

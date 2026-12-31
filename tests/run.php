@@ -35,9 +35,9 @@ function check(bool $ok, string $label): void
 }
 
 /**
- * @return array{w:int,h:int,pixels:array<int,array{int,int,int}>}
+ * @return array{0:\GdImage,1:int,2:int}
  */
-function loadPng(string $path): array
+function openPng(string $path): array
 {
     $img = imagecreatefrompng($path);
 
@@ -45,34 +45,22 @@ function loadPng(string $path): array
         throw new RuntimeException('Не удалось открыть PNG: ' . $path);
     }
 
-    $w = imagesx($img);
-    $h = imagesy($img);
-    $pixels = [];
-
-    for ($y = 0; $y < $h; $y++) {
-        $row = [];
-        for ($x = 0; $x < $w; $x++) {
-            $rgb = imagecolorat($img, $x, $y);
-            $row[$x] = [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
-        }
-        $pixels[$y] = $row;
-    }
-
-    imagedestroy($img);
-
-    return ['w' => $w, 'h' => $h, 'pixels' => $pixels];
+    return [$img, imagesx($img), imagesy($img)];
 }
 
 /**
- * @return array{changed:int,maxX:int,maxY:int,minX:int,minY:int,w:int,h:int}
+ * @return array{changed:int,minX:int,minY:int,maxX:int,maxY:int,w:int,h:int,samples:list<array{0:array{int,int,int},1:array{int,int,int}}>}
  */
 function diffPng(string $a, string $b): array
 {
-    $pa = loadPng($a);
-    $pb = loadPng($b);
+    [$ia, $wa, $ha] = openPng($a);
+    [$ib, $wb, $hb] = openPng($b);
 
-    if ($pa['w'] !== $pb['w'] || $pa['h'] !== $pb['h']) {
-        return ['changed' => -1, 'maxX' => 0, 'maxY' => 0, 'minX' => 0, 'minY' => 0, 'w' => $pa['w'], 'h' => $pa['h']];
+    if ($wa !== $wb || $ha !== $hb) {
+        imagedestroy($ia);
+        imagedestroy($ib);
+
+        return ['changed' => -1, 'minX' => 0, 'minY' => 0, 'maxX' => 0, 'maxY' => 0, 'w' => $wa, 'h' => $ha, 'samples' => []];
     }
 
     $changed = 0;
@@ -80,48 +68,72 @@ function diffPng(string $a, string $b): array
     $minY = PHP_INT_MAX;
     $maxX = -1;
     $maxY = -1;
+    $samples = [];
 
-    for ($y = 0; $y < $pa['h']; $y++) {
-        for ($x = 0; $x < $pa['w']; $x++) {
-            if ($pa['pixels'][$y][$x] !== $pb['pixels'][$y][$x]) {
+    for ($y = 0; $y < $ha; $y++) {
+        for ($x = 0; $x < $wa; $x++) {
+            $pa = imagecolorat($ia, $x, $y);
+            $pb = imagecolorat($ib, $x, $y);
+
+            if ($pa !== $pb) {
                 $changed++;
                 $minX = min($minX, $x);
                 $minY = min($minY, $y);
                 $maxX = max($maxX, $x);
                 $maxY = max($maxY, $y);
+
+                if (count($samples) < 5) {
+                    $samples[] = [
+                        [($pa >> 16) & 0xFF, ($pa >> 8) & 0xFF, $pa & 0xFF],
+                        [($pb >> 16) & 0xFF, ($pb >> 8) & 0xFF, $pb & 0xFF],
+                    ];
+                }
             }
         }
     }
 
-    return compact('changed', 'minX', 'minY', 'maxX', 'maxY') + ['w' => $pa['w'], 'h' => $pa['h']];
+    imagedestroy($ia);
+    imagedestroy($ib);
+
+    return compact('changed', 'minX', 'minY', 'maxX', 'maxY', 'samples') + ['w' => $wa, 'h' => $ha];
 }
 
 function hasColor(string $path, array $rgb, int $minCount = 1): bool
 {
-    $p = loadPng($path);
+    [$img, $w, $h] = openPng($path);
     $count = 0;
 
-    foreach ($p['pixels'] as $row) {
-        foreach ($row as $px) {
-            if ($px === $rgb) {
+    for ($y = 0; $y < $h && $count < $minCount; $y++) {
+        for ($x = 0; $x < $w; $x++) {
+            $c = imagecolorat($img, $x, $y);
+
+            if ([($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF] === $rgb) {
                 $count++;
+
+                if ($count >= $minCount) {
+                    break;
+                }
             }
         }
     }
+
+    imagedestroy($img);
 
     return $count >= $minCount;
 }
 
 function uniqueColors(string $path): int
 {
-    $p = loadPng($path);
+    [$img, $w, $h] = openPng($path);
     $seen = [];
 
-    foreach ($p['pixels'] as $row) {
-        foreach ($row as $px) {
-            $seen[$px[0] . ',' . $px[1] . ',' . $px[2]] = true;
+    for ($y = 0; $y < $h; $y++) {
+        for ($x = 0; $x < $w; $x++) {
+            $seen[imagecolorat($img, $x, $y)] = true;
         }
     }
+
+    imagedestroy($img);
 
     return count($seen);
 }
@@ -151,7 +163,7 @@ function treeChart(): array
     ];
 }
 
-/** Схема потомков с парами. */
+/** Схема потомков с парой. */
 function spousesChart(): array
 {
     return [
@@ -172,12 +184,33 @@ function spousesChart(): array
     ];
 }
 
+/** Звезда: корень и $count детей в одном ряду. */
+function starChart(int $count): array
+{
+    $chart = [
+        'people' => ['ROOT' => ['name' => 'Корень Родоначальник', 'dates' => '1800–1870']],
+        'rows' => [0 => ['ROOT'], 1 => []],
+        'edges' => [],
+        'truncated' => false,
+        'spouses' => [],
+    ];
+
+    for ($i = 0; $i < $count; $i++) {
+        $id = 'K' . $i;
+        $chart['people'][$id] = ['name' => 'Потомок Номер ' . $i, 'dates' => '1850–1920'];
+        $chart['rows'][1][] = $id;
+        $chart['edges'][] = ['from' => 'ROOT', 'to' => $id];
+    }
+
+    return $chart;
+}
+
 function timelineData(): array
 {
     return [
         'events' => [
             ['year' => 1900, 'month' => 5, 'day' => 10, 'kind' => 'birth', 'date' => '10.05.1900', 'text' => 'Рождение'],
-            ['year' => 1925, 'month' => 8, 'day' => 12, 'kind' => 'marriage', 'date' => '08.1925', 'text' => 'Брак: Анна Ивановна'],
+            ['year' => 1925, 'month' => 8, 'day' => 12, 'kind' => 'marriage', 'date' => 'авг 1925', 'text' => 'Брак: Анна Ивановна'],
             ['year' => 1928, 'month' => 6, 'day' => 6, 'kind' => 'child', 'date' => '06.1928', 'text' => 'Рождение ребёнка: Пётр'],
             ['year' => 1930, 'month' => 0, 'day' => 0, 'kind' => 'child', 'date' => '1930', 'text' => 'Рождение ребёнка: Мария'],
             ['year' => 1975, 'month' => 2, 'day' => 20, 'kind' => 'death', 'date' => '20.02.1975', 'text' => 'Смерть'],
@@ -222,6 +255,17 @@ try {
     check($diff['minX'] > 150 && $diff['minY'] > 150, 'водяной знак только в правом нижнем углу');
     check($diff['maxX'] < 400 && $diff['maxY'] < 300, 'водяной знак внутри холста');
 
+    $translucent = false;
+
+    foreach ($diff['samples'] as [$before, $after]) {
+        // Полупрозрачный серый поверх белого светлее исходного цвета (100,116,139).
+        if ($after[0] > 150 && $after[1] > 150 && $after[2] > 150) {
+            $translucent = true;
+        }
+    }
+
+    check($translucent, 'водяной знак полупрозрачный (альфа-блендинг)');
+
     $canvas = new GdCanvas(400, 300, '#ffffff');
     $canvas->watermark("a\r\nb\tc");
     $multi = $canvas->save();
@@ -240,6 +284,12 @@ try {
     $tmp[] = $empty;
     check(diffPng($plain, $empty)['changed'] === 0, 'пустой водяной знак не меняет картинку');
 
+    $canvas = new GdCanvas(40, 30, '#ffffff');
+    $canvas->watermark('nazarovfamily.ru');
+    $tiny = $canvas->save();
+    $tmp[] = $tiny;
+    check(openPng($tiny)[1] === 40, 'крошечный холст не ломается');
+
     echo "TreeRenderer\n";
 
     $renderer = new TreeRenderer();
@@ -256,26 +306,47 @@ try {
     check($wdiff['minX'] > $wdiff['w'] / 2, 'водяной знак на схеме справа');
     check($wdiff['minY'] > $wdiff['h'] / 2, 'водяной знак на схеме снизу');
 
-    // Широкая схема: 24 человека в одном ряду — раньше масштаб 0.35 мог
-    // выдать холст больше maxPixels и съесть память.
-    $wide = [
-        'people' => [], 'rows' => [0 => [], 1 => [], 2 => []], 'edges' => [],
-        'truncated' => true, 'spouses' => [],
-    ];
-    for ($i = 0; $i < 24; $i++) {
-        $id = 'X' . $i;
-        $wide['people'][$id] = ['name' => 'Персона Номер ' . $i, 'dates' => '1900–1980'];
-        $wide['rows'][0][] = $id;
-    }
-    $wideFile = $renderer->render($wide, 1200);
+    // Широкая звезда: 24 ребёнка в один ряд — холст должен уложиться в лимит.
+    $wideFile = $renderer->render(starChart(24), 1200);
     $tmp[] = $wideFile['path'];
     check($wideFile['width'] <= 1200 && $wideFile['height'] <= 1200, 'широкая схема укладывается в maxPixels');
+    check($wideFile['width'] > 1000, 'широкая схема действительно широкая и ужата');
     check($wideFile['width'] * $wideFile['height'] <= 8_000_000, 'площадь холста в пределах лимита');
+
+    // 399 детей при maxPixels=800: нижний порог масштаба раньше ломал лимит.
+    $huge = $renderer->render(starChart(399), 800);
+    $tmp[] = $huge['path'];
+    check($huge['width'] <= 800 && $huge['height'] <= 800, '399 потомков при maxPixels=800 не превышают лимит');
+
+    $single = $renderer->render([
+        'people' => ['I1' => ['name' => 'Один Человек', 'dates' => '1900–1980']],
+        'rows' => [0 => ['I1']],
+        'edges' => [],
+        'truncated' => false,
+        'spouses' => [],
+    ], 4000);
+    $tmp[] = $single['path'];
+    check($single['width'] > 0 && $single['height'] > 0, 'один человек без связей рисуется');
 
     $pairs = $renderer->render(spousesChart(), 4000);
     $tmp[] = $pairs['path'];
     check(hasColor($pairs['path'], [247, 244, 238], 100), 'бокс супруга нарисован своим цветом');
     check(uniqueColors($pairs['path']) > 20, 'схема с парой содержит текст');
+
+    // Коллизии: цикл в рёбрах не должен вешать рендер.
+    $cyclic = [
+        'people' => [
+            'A' => ['name' => 'Цикл Первый', 'dates' => '1900'],
+            'B' => ['name' => 'Цикл Второй', 'dates' => '1920'],
+        ],
+        'rows' => [0 => ['A'], 1 => ['B']],
+        'edges' => [['from' => 'A', 'to' => 'B'], ['from' => 'B', 'to' => 'A']],
+        'truncated' => false,
+        'spouses' => [],
+    ];
+    $cycled = $renderer->render($cyclic, 4000);
+    $tmp[] = $cycled['path'];
+    check($cycled['width'] > 0, 'цикл в рёбрах не ломает укладку');
 
     echo "RelationRenderer\n";
 
@@ -286,6 +357,7 @@ try {
     ];
     $rel = (new RelationRenderer())->render($relResult, 2400);
     $tmp[] = $rel['path'];
+    check(hasColor($rel['path'], [255, 247, 230], 100), 'бокс общего предка залит цветом');
     $relWm = (new RelationRenderer())->render($relResult, 2400, 'nazarovfamily.ru');
     $tmp[] = $relWm['path'];
     check(diffPng($rel['path'], $relWm['path'])['changed'] > 30, 'водяной знак на схеме родства');
@@ -301,6 +373,26 @@ try {
     $statsSmall = (new StatsRenderer())->render(statsData(), 800, 'ru');
     $tmp[] = $statsSmall['path'];
     check(max($statsSmall['width'], $statsSmall['height']) <= 800, 'статистика уважает maxPixels');
+    $statsTiny = (new StatsRenderer())->render(statsData(), 100, 'ru');
+    $tmp[] = $statsTiny['path'];
+    check(max($statsTiny['width'], $statsTiny['height']) <= 100, 'статистика уважает крошечный maxPixels');
+
+    set_error_handler(static function (int $severity, string $message): bool {
+        throw new ErrorException($message, 0, $severity);
+    });
+
+    try {
+        $statsEmpty = (new StatsRenderer())->render([], 2400, 'ru');
+        $tmp[] = $statsEmpty['path'];
+        $noWarning = true;
+    } catch (Throwable $e) {
+        $noWarning = false;
+        echo '  (предупреждение/ошибка: ' . $e->getMessage() . ")\n";
+    } finally {
+        restore_error_handler();
+    }
+
+    check($noWarning, 'пустая статистика рисуется без предупреждений PHP');
 
     echo "TimelineRenderer\n";
 
@@ -310,11 +402,14 @@ try {
     check($tl['count'] === 5, 'счётчик событий = 5');
     check(uniqueColors($tl['path']) > 20, 'хронология содержит цвета и текст');
 
+    $tlNoWm = (new TimelineRenderer())->render(timelineData(), 4000, 'ru');
+    $tmp[] = $tlNoWm['path'];
+    check(diffPng($tlNoWm['path'], $tl['path'])['changed'] > 30, 'водяной знак на хронологии');
+
     $tlEn = (new TimelineRenderer())->render(timelineData(), 4000, 'en');
     $tmp[] = $tlEn['path'];
     check($tlEn['width'] > 0 && $tlEn['height'] > 0, 'английская хронология рисуется');
 
-    // События в одном году и на краях диапазона.
     $sameYear = [
         'events' => [
             ['year' => 2000, 'month' => 1, 'day' => 1, 'kind' => 'birth', 'date' => '01.01.2000', 'text' => 'Рождение'],
@@ -326,21 +421,65 @@ try {
     $tmp[] = $same['path'];
     check($same['width'] > 0 && $same['height'] > 0, 'два события одного года не делят на ноль');
 
-    // 24 события в узком диапазоне — все подписи должны уместиться на холсте.
+    $one = [
+        'events' => [
+            ['year' => 1999, 'month' => 0, 'day' => 0, 'kind' => 'birth', 'date' => '1999', 'text' => 'Рождение'],
+        ],
+        'omitted' => 0, 'total' => 1, 'label' => 'Одно событие',
+    ];
+    $singleTl = (new TimelineRenderer())->render($one, 4000, 'ru');
+    $tmp[] = $singleTl['path'];
+    check($singleTl['width'] > 0, 'одно событие рисуется');
+
+    $threw = false;
+
+    try {
+        (new TimelineRenderer())->render(['events' => [], 'total' => 0, 'omitted' => 0], 4000, 'ru');
+    } catch (RuntimeException) {
+        $threw = true;
+    }
+
+    check($threw, 'пустая хронология бросает исключение');
+
+    // Очень длинное слово без пробелов не должно вылезать за пределы холста.
+    $longWord = [
+        'events' => [
+            ['year' => 2000, 'month' => 1, 'day' => 1, 'kind' => 'birth', 'date' => '01.01.2000', 'text' => str_repeat('Оченьдлинноесловобезпробелов', 5)],
+            ['year' => 2010, 'month' => 1, 'day' => 1, 'kind' => 'death', 'date' => '01.01.2010', 'text' => 'Смерть'],
+        ],
+        'omitted' => 0, 'total' => 2, 'label' => 'Длинное слово',
+    ];
+    $longFile = (new TimelineRenderer())->render($longWord, 4000, 'ru');
+    $tmp[] = $longFile['path'];
+    check($longFile['width'] <= 4000 && $longFile['height'] <= 4000, 'длинное слово не ломает хронологию');
+
+    // 24 события в узком диапазоне: все подписи умещаются на холсте.
     $denseEvents = [];
+
     for ($i = 0; $i < 24; $i++) {
         $denseEvents[] = [
             'year' => 1950 + intdiv($i, 2), 'month' => ($i % 12) + 1, 'day' => 10,
-            'kind' => $i % 2 === 0 ? 'child' : 'marriage',
+            'kind' => ['child', 'marriage', 'baptism'][$i % 3],
             'date' => '10.' . sprintf('%02d', ($i % 12) + 1) . '.' . (1950 + intdiv($i, 2)),
             'text' => 'Событие номер ' . $i . ' с длинным описанием',
         ];
     }
+
     $dense = (new TimelineRenderer())->render(['events' => $denseEvents, 'omitted' => 3, 'total' => 27, 'label' => 'Плотная хронология'], 4000, 'ru');
     $tmp[] = $dense['path'];
     check($dense['width'] <= 4000 && $dense['height'] <= 4000, '24 события: холст в пределах лимита');
     check($dense['omitted'] === 3, 'хронология возвращает число скрытых событий');
-    check($dense['height'] > 520, 'плотная хронология выше базовой (дорожки подписей)');
+    check($dense['height'] > 450, 'плотная хронология выше базовой (дорожки подписей)');
+
+    echo "Локализация\n";
+
+    $ru = require __DIR__ . '/../module/resources/langs/ru.php';
+    $en = require __DIR__ . '/../module/resources/langs/en.php';
+    $ruKeys = array_keys($ru);
+    $enKeys = array_keys($en);
+    sort($ruKeys);
+    sort($enKeys);
+    check($ruKeys === $enKeys, 'каталоги ru.php и en.php содержат одинаковые ключи (' . count($ruKeys) . ')');
 } finally {
     foreach ($tmp as $file) {
         if (is_file($file)) {

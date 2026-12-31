@@ -70,10 +70,9 @@ final class TreeRenderer
         // холст 15000 px и съесть память на хостинге с лимитом 128 МБ.
         $scale = min(
             2.0,
-            ($maxPixels - 4) / max($totalW, $totalH, 1),
+            max(1, $maxPixels - 4) / max($totalW, $totalH, 1),
             sqrt(self::MAX_AREA / max($totalW * $totalH, 1))
         );
-        $scale = max($scale, 0.01);
 
         [$path, $width, $height] = $this->draw($chart, $positions, $totalW, $totalH, $scale, $watermark);
 
@@ -123,17 +122,22 @@ final class TreeRenderer
         $children = [];
 
         foreach ($chart['edges'] as $edge) {
-            $children[$edge['from']][] = (string) $edge['to'];
+            // Карта, а не список: дублирующая запись FAM даёт два одинаковых ребра.
+            $children[(string) $edge['from']][(string) $edge['to']] = true;
         }
 
-        $leaf    = 0;
-        $descSet = [];
+        $leaf     = 0;
+        $descSet  = [];
+        $visiting = [];
 
-        $place = function (string $xref) use (&$place, &$pos, &$leaf, &$descSet, $children, $colW, $pairs): float {
+        $place = function (string $xref) use (&$place, &$pos, &$leaf, &$descSet, &$visiting, $children, $colW, $pairs): float {
+            $visiting[$xref] = true;
             $kids = [];
 
-            foreach (($children[$xref] ?? []) as $kid) {
-                if (!isset($pos[$kid])) {
+            foreach (array_keys($children[$xref] ?? []) as $kid) {
+                $kid = (string) $kid;
+
+                if ($kid !== $xref && !isset($pos[$kid]) && !isset($visiting[$kid])) {
                     $kids[] = $kid;
                 }
             }
@@ -153,6 +157,7 @@ final class TreeRenderer
                 $center = (min($xs) + max($xs)) / 2;
             }
 
+            unset($visiting[$xref]);
             $pos[$xref]  = ['x' => $center - self::BOX_W / 2, 'y' => 0.0];
             $descSet[$xref] = true;
 

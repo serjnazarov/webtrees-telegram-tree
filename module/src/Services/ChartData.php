@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nazarov\Webtrees\Module\TelegramTree\Services;
 
 use Fisharebest\Webtrees\Family;
+use Fisharebest\Webtrees\Gedcom;
 use Fisharebest\Webtrees\Individual;
 use Fisharebest\Webtrees\Registry;
 use Fisharebest\Webtrees\Tree;
@@ -119,7 +120,7 @@ final class ChartData
      * @param callable(Individual):int $add
      * @return array<string,string> xref человека => xref супруга
      */
-    private function attachSpouses(Tree $tree, object $factory, array $seen, callable $add, bool &$trunc): array
+    private function attachSpouses(Tree $tree, object $factory, array &$seen, callable $add, bool &$trunc): array
     {
         $spouses = [];
 
@@ -163,22 +164,26 @@ final class ChartData
                 $childCount = 0;
 
                 foreach ($family->children() as $child) {
-                    if ($child instanceof Individual) {
+                    if ($child instanceof Individual && $this->visibility->canShowIndividual($child)) {
                         $childCount++;
                     }
                 }
 
-                $marriage = $family->getMarriageDate();
-                $marriageKey = $marriage->isOK()
+                $marriageDates = $family->getAllMarriageDates();
+                $marriage      = $marriageDates[0] ?? null;
+                $marriageKey   = $marriage instanceof \Fisharebest\Webtrees\Date
                     ? (int) $marriage->minimumDate()->year * 10000
                         + (int) $marriage->minimumDate()->month * 100
                         + (int) $marriage->minimumDate()->day
                     : PHP_INT_MAX;
 
+                // Развод без даты тоже развод: getAllEventDates() оставил бы его за бортом.
+                $divorced = count($family->facts(Gedcom::DIVORCE_EVENTS, false, null, true)) > 0;
+
                 $rank = [
                     $childCount > 0 ? 0 : 1,
                     -$childCount,
-                    Marriage::isDivorced($family) ? 1 : 0,
+                    $divorced ? 1 : 0,
                     $marriageKey,
                 ];
 
@@ -197,6 +202,12 @@ final class ChartData
 
             if ($added === 0) {
                 $trunc = true;
+                continue;
+            }
+
+            // $seen теперь по ссылке: если супруг уже занят другой парой
+            // (или пришёл из схемы как потомок), второй раз его не рисуем.
+            if ($added !== 1) {
                 continue;
             }
 

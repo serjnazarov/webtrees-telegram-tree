@@ -66,16 +66,36 @@ final class TimelineData
                 continue;
             }
 
-            $partner = $this->partner($family, $person);
+            $partner        = $this->partner($family, $person);
             $partnerVisible = $partner instanceof Individual && $this->visibility->canShowIndividual($partner);
 
-            if ($partnerVisible) {
+            if ($partner === null) {
+                // В семье записан только один супруг: брак/развод всё равно
+                // принадлежит персоне, просто без имени партнёра.
+                $this->addFamilyEvent(
+                    $all,
+                    $family,
+                    $family->getAllMarriageDates(),
+                    $this->t('Брак'),
+                    'marriage',
+                    2
+                );
+
+                $this->addFamilyEvent(
+                    $all,
+                    $family,
+                    $family->getAllEventDates(Gedcom::DIVORCE_EVENTS),
+                    $this->t('Развод'),
+                    'divorce',
+                    2
+                );
+            } elseif ($partnerVisible) {
                 $partnerName = PersonInfo::name($partner);
 
                 $this->addFamilyEvent(
                     $all,
                     $family,
-                    $family->getAllEventDates(['MARR']),
+                    $family->getAllMarriageDates(),
                     $this->t('Брак: {name}', ['name' => $partnerName]),
                     'marriage',
                     2
@@ -106,6 +126,19 @@ final class TimelineData
                 );
             }
         }
+
+        // Две записи FAM на одну пару дают одинаковые события — убираем дубли.
+        $unique = [];
+
+        foreach ($all as $event) {
+            $key = $event['kind'] . '|' . $event['sort'] . '|' . $event['text'];
+
+            if (!isset($unique[$key])) {
+                $unique[$key] = $event;
+            }
+        }
+
+        $all = array_values($unique);
 
         // Сортировка для отбора: сначала ключевые события, при равенстве — по дате.
         usort($all, static function (array $a, array $b): int {
@@ -157,6 +190,8 @@ final class TimelineData
      */
     private function addEventSet(array &$all, Individual $person, array $tags, string $text, string $kind, int $priority): void
     {
+        // Из нескольких записей одного события (например, двух BIRT) берём
+        // первую датированную: для ленты важна дата, а не все варианты.
         foreach ($person->getAllEventDates($tags) as $date) {
             $parsed = $this->parseDate($date);
 
@@ -211,7 +246,7 @@ final class TimelineData
             return null;
         }
 
-        $cal = $date->minimumDate();
+        $cal = $this->gregorian($date->minimumDate());
         $year  = (int) $cal->year();
         $month = (int) $cal->month();
         $day   = (int) $cal->day();
@@ -228,32 +263,33 @@ final class TimelineData
                 7 => 'Jul', 8 => 'Aug', 9 => 'Sep', 10 => 'Oct', 11 => 'Nov', 12 => 'Dec'];
         }
 
-        if ($month >= 1 && $month <= 12 && $day >= 1) {
-            $label = sprintf('%02d.%02d.%d', $day, $month, $year);
-        } elseif ($month >= 1 && $month <= 12) {
-            $label = $months[$month] . ' ' . $year;
-        } else {
-            $label = (string) $year;
-        }
+        $label = $this->pointLabel($year, $month, $day, $months);
 
         // Квалификаторы GEDCOM: не выдаём «около 1900» за точную дату.
         $prefix = match ($date->qual1) {
             'ABT', 'CAL', 'EST' => '~',
-            'BEF'               => '<',
-            'AFT'               => '>',
+            'BEF', 'TO'         => '<',
+            'AFT', 'FROM'       => '>',
             default             => '',
         };
 
         if ($date->qual2 !== '') {
             $prefix = '';
-            $label  = $label . '–';
-            $max    = $date->maximumDate();
+            $max    = $this->gregorian($date->maximumDate());
             $my     = (int) $max->year();
+            $mm     = (int) $max->month();
+            $md     = (int) $max->day();
 
-            if ($my > 0 && $my !== $year) {
-                $label .= (string) $my;
-            } else {
-                $label .= (string) $year;
+            if ($my > 0 && $my === $year) {
+                if ($day >= 1 && $month >= 1 && $md >= 1 && $mm >= 1) {
+                    $label = sprintf('%02d.%02d–%02d.%02d.%d', $day, $month, $md, $mm, $year);
+                } elseif ($month >= 1 && $mm >= 1) {
+                    $label = $months[$month] . '–' . $months[$mm] . ' ' . $year;
+                } else {
+                    $label = (string) $year;
+                }
+            } elseif ($my > 0) {
+                $label .= '–' . $this->pointLabel($my, $mm, $md, $months);
             }
         }
 
@@ -264,6 +300,43 @@ final class TimelineData
             'date'  => $prefix . $label,
             'sort'  => $year * 10000 + max(0, $month) * 100 + max(0, $day),
         ];
+    }
+
+    /**
+     * Пересчитать дату в григорианский календарь для оси и сортировки: иначе
+     * ивритская/исламская дата даст год 5660 вместо 1900.
+     */
+    private function gregorian(object $calendarDate): object
+    {
+        try {
+            if (method_exists($calendarDate, 'convertToCalendar')) {
+                $converted = $calendarDate->convertToCalendar('gregorian');
+
+                if ($converted->inValidRange()) {
+                    return $converted;
+                }
+            }
+        } catch (\Throwable) {
+            // оставляем исходный календарь
+        }
+
+        return $calendarDate;
+    }
+
+    /**
+     * @param array<int,string> $months
+     */
+    private function pointLabel(int $year, int $month, int $day, array $months): string
+    {
+        if ($month >= 1 && $month <= 12 && $day >= 1) {
+            return sprintf('%02d.%02d.%d', $day, $month, $year);
+        }
+
+        if ($month >= 1 && $month <= 12) {
+            return $months[$month] . ' ' . $year;
+        }
+
+        return (string) $year;
     }
 
     private function partner(Family $family, Individual $person): Individual|null
