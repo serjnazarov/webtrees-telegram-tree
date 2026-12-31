@@ -731,7 +731,7 @@ final class WebhookHandler
         $newId = $this->editOrSend(
             $chatId,
             $messageId,
-            $this->t('Строим {type} для: {label}\n\nНа сколько колен?', [
+            $this->t("Строим {type} для: {label}\n\nНа сколько колен?", [
                 'type'  => $titles[$type] ?? $this->t('дерево'),
                 'label' => (string) ($state['label'] ?? ''),
             ]),
@@ -848,7 +848,13 @@ final class WebhookHandler
             $caption .= "\n" . $this->t('⚠️ Схема широкая — шрифт уменьшен, открывайте файл и увеличивайте.');
         }
 
-        $fileName = 'tree-' . $type . '-' . $generations . '.png';
+        $fileNames = [
+            'ancestors'           => 'tree-ancestors',
+            'descendants'         => 'tree-descendants',
+            'descendants_spouses' => 'tree-descendants-spouses',
+            'hourglass'           => 'tree-ancestors-descendants',
+        ];
+        $fileName = ($fileNames[$type] ?? 'tree-' . str_replace('_', '-', $type)) . '-' . $depth . '.png';
 
         $readyState = [
             'state'      => 'ready_to_draw',

@@ -253,7 +253,11 @@ return [
     'Статистика webtrees · срез на {date}' => 'webtrees statistics · snapshot {date}',
     'Статистика дерева' => 'Tree statistics',
     'Статистика дерева «{title}»' => 'Tree statistics “{title}”',
-    'Строим {type} для: {label}\\n\\nНа сколько колен?' => 'Building {type} for: {label}\\n\\nHow many generations?',
+    'Строим {type} для: {label}
+
+На сколько колен?' => 'Building {type} for: {label}
+
+How many generations?',
     'Суббота' => 'Saturday',
     'Супруг(и):' => 'Spouse(s):',
     'Схема родства' => 'Relationship chart',
